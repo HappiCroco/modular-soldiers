@@ -1,0 +1,30 @@
+# examplePaintedUnit: a unit painted on a parts sheet (see script_unit.lua).
+[manifest]
+version = "0.1.0"
+priority = 25
+
+# The Lua file, made loadable by its module name...
+[[patches]]
+[patches.module]
+source = "script_unit.lua"
+before = "main.lua"
+name = "includes/mods/examplePaintedUnit/unit"
+
+# ...and loaded at the end of the game's main.lua.
+[[patches]]
+[patches.copy]
+target = "main.lua"
+position = "append"
+payload = '''
+require("includes/mods/examplePaintedUnit/unit")
+'''
+
+# Classic: right after each wave's own infantry has spawned.
+[[patches]]
+[patches.pattern]
+target = "includes/mnb2.lua"
+pattern = "--check for vehicles"
+position = "before"
+match_indent = true
+times = 1
+payload = "if examplePaintedUnit then examplePaintedUnit.joinWave(position) end"

@@ -1,0 +1,18 @@
+# exampleReskin: painted body parts for the game's US riflemen (see script_reskin.lua).
+[manifest]
+version = "0.1.0"
+priority = 25
+
+[[patches]]
+[patches.module]
+source = "script_reskin.lua"
+before = "main.lua"
+name = "includes/mods/exampleReskin/reskin"
+
+[[patches]]
+[patches.copy]
+target = "main.lua"
+position = "append"
+payload = '''
+require("includes/mods/exampleReskin/reskin")
+'''

@@ -1,0 +1,7 @@
+# Never commit game files, QM dumps or logs
+game-dump/
+dump/
+log/
+*.zip
+dist/
+__pycache__/

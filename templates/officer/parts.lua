@@ -1,0 +1,26 @@
+-- Modular Soldiers parts sheet: kit officer, 16 pieces.
+-- Each piece: { x, y, width, height, pivot x, pivot y [, far joint x, far joint y] }:
+-- its box on parts.png and, inside the box, the joint it hangs from (and for limbs
+-- the joint it reaches to). Made by the soldier viewer (--template). Keep it next
+-- to your painted parts.png; don't move the boxes.
+return {
+  kit = "officer",
+  pieces = {
+    head = { 10, 24, 31, 35, 15, 16 },
+    torso = { 116, 24, 67, 43, 33, 36 },
+    torsoCrouch = { 222, 24, 63, 72, 31, 65 },
+    torsoProne = { 328, 24, 73, 81, 36, 74 },
+    upperArmLeft = { 434, 24, 25, 33, 12, 12, 12, 22 },
+    upperArmRight = { 10, 129, 25, 33, 12, 12, 12, 22 },
+    forearmLeft = { 116, 129, 23, 38, 11, 11, 11, 30.2097 },
+    forearmRight = { 222, 129, 23, 38, 11, 11, 11, 30.2097 },
+    handFist = { 328, 129, 21, 26, 10, 13 },
+    handOpen = { 434, 129, 25, 25, 12, 14 },
+    handGrip = { 10, 191, 29, 26, 14, 13 },
+    thighLeft = { 116, 191, 35, 49, 17, 17, 17, 41.309 },
+    shinLeft = { 222, 191, 39, 40, 19, 7, 19, 29.5683 },
+    thighRight = { 328, 191, 35, 49, 17, 17, 17, 41.309 },
+    shinRight = { 10, 264, 37, 40, 18, 7, 18, 29.5683 },
+    dead = { 116, 264, 94, 123, 47, 61.5 },
+  },
+}

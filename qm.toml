@@ -1,0 +1,173 @@
+# modularSoldiers: soldiers drawn from parts (rig, hands, props, kits, poses).
+# For now a test hook: F2 in game swaps the supported soldier body sprites
+# for ones baked from the rig, and back. Needs happiTweaks (modLibrary) for the key.
+# Also adds the cloaked Brandenburg Infiltrators. Unit mods built on it bring
+# their own kits (soldierKits.copy, soldierPoses.addKit, modularSoldiers.addVariant):
+# sturmGrenadiers is the first. Since 0.5.0 a unit's body parts (head, torso, arms,
+# hands, legs) can be painted by hand on a parts sheet and the rig puts them together
+# in every pose (script_paint.lua: paint / newUnit for a new unit, reskin for one of
+# the game's); docs/ holds the guides and templates/ the parts sheets to paint over.
+[manifest]
+version = "0.5.0"
+priority = 20
+
+[[patches]]
+[patches.module]
+source = "script_rig.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/rig"
+
+[[patches]]
+[patches.module]
+source = "script_hands.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/hands"
+
+[[patches]]
+[patches.module]
+source = "script_props.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/props"
+
+[[patches]]
+[patches.module]
+source = "script_dead.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/dead"
+
+[[patches]]
+[patches.module]
+source = "script_kits.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/kits"
+
+[[patches]]
+[patches.module]
+source = "script_poseEdits.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/poseEdits"
+
+[[patches]]
+[patches.module]
+source = "script_poses.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/poses"
+
+[[patches]]
+[patches.module]
+source = "script_weaponArt.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/weaponArt"
+
+[[patches]]
+[patches.module]
+source = "script_game.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/game"
+
+[[patches]]
+[patches.module]
+source = "script_variants.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/variants"
+
+[[patches]]
+[patches.module]
+source = "script_paint.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/paint"
+
+[[patches]]
+[patches.pattern]
+target = "includes/mnb2.lua"
+pattern = "grenify(player.deployedTroops[#player.deployedTroops])"
+position = "after"
+match_indent = true
+times = 1
+payload = '''
+if modularSoldiers and o == amount then
+  modularSoldiers.makeInfiltrator(player.deployedTroops[#player.deployedTroops])
+end
+'''
+
+[[patches]]
+[patches.pattern]
+target = "includes/bcChecks.lua"
+pattern = "player.deployedTroops[#player.deployedTroops].flagged = 30"
+position = "after"
+match_indent = true
+times = 1
+payload = "if modularSoldiers then modularSoldiers.makeInfiltrator(player.deployedTroops[#player.deployedTroops]) end"
+
+[[patches]]
+[patches.pattern]
+target = "includes/ai.lua"
+pattern = "player.deployedTroops[i].stateTimer = player.deployedTroops[i].stateTimer -dt"
+position = "after"
+match_indent = true
+times = 1
+payload = "if modularSoldiers then modularSoldiers.updateVariant(player.deployedTroops[i], dt) end"
+
+[[patches]]
+[patches.pattern]
+target = "includes/drawFiles.lua"
+pattern = 'if(soldier.state ~= "dead" and soldier.state ~= "bazooka1" and soldier.state ~= "bazooka2" and soldier.state ~= "bazooka3") then'
+position = "at"
+match_indent = true
+times = 1
+payload = '''
+if not (modularSoldiers and modularSoldiers.usesKnife(soldier))
+  and soldier.state ~= "dead" and soldier.state ~= "bazooka1"
+  and soldier.state ~= "bazooka2" and soldier.state ~= "bazooka3" then
+'''
+
+[[patches]]
+[patches.pattern]
+target = "includes/drawFiles.lua"
+pattern = "--if on ifre draw fire over him"
+position = "before"
+match_indent = true
+times = 1
+payload = "if modularSoldiers then modularSoldiers.drawSlungPrimary(soldier) end"
+
+[[patches]]
+[patches.pattern]
+target = "includes/urb_engine.lua"
+pattern = 'player.deco[#player.deco].name = dude.tag.."_dead"'
+position = "after"
+match_indent = true
+payload = "player.deco[#player.deco].modularVariant = dude.modularVariant"
+
+[[patches]]
+[patches.regex]
+target = "includes/drawFiles.lua"
+pattern = '_G\[player\.deco\[n\]\.name\]'
+position = "at"
+payload = '(modularSoldiers and modularSoldiers.decoFrame(player.deco[n]) or _G[player.deco[n].name])'
+
+# Soldiers whose look comes from their spec (commando) rather than their sprite
+# prefix: every body lookup in the soldier draw asks modularSoldiers.frame first.
+[[patches]]
+[patches.regex]
+target = "includes/drawFiles.lua"
+pattern = '_G\[soldier\.tag\.\."_"\.\.soldier\.state\]'
+position = "at"
+payload = '(modularSoldiers and modularSoldiers.frame(soldier) or _G[soldier.tag.."_"..soldier.state])'
+
+[[patches]]
+[patches.copy]
+target = "main.lua"
+position = "append"
+payload = '''
+require("includes/mods/modularSoldiers/rig")
+require("includes/mods/modularSoldiers/hands")
+require("includes/mods/modularSoldiers/props")
+require("includes/mods/modularSoldiers/dead")
+require("includes/mods/modularSoldiers/kits")
+require("includes/mods/modularSoldiers/poseEdits")
+require("includes/mods/modularSoldiers/poses")
+require("includes/mods/modularSoldiers/weaponArt")
+require("includes/mods/modularSoldiers/game")
+require("includes/mods/modularSoldiers/variants")
+require("includes/mods/modularSoldiers/paint")
+'''
