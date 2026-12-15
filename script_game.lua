@@ -7,6 +7,8 @@
 -- takes. Weapons use the same image globals for soldiers and their equipment cards.
 -- Only states the game has and we have a pose for are swapped; the rest
 -- keep the game's sprite. (dead is the front-view body of script_dead.lua.)
+-- Only in the Modular Soldiers mod itself, not in the engine copies unit mods
+-- carry (msEngine): it runs on whichever engine was loaded.
 -- =========================================================
 modularSoldiers = modularSoldiers or {}
 local M = modularSoldiers
@@ -51,7 +53,7 @@ end
 function M.set(on)
     if on then
         if not baked then bakeAll() end
-        soldierWeaponArt.swap(saved)
+        if soldierWeaponArt then soldierWeaponArt.swap(saved) end
         local swapped = 0
         for kitName, poses in pairs(baked) do
             local prefixes = { kitName }
@@ -78,16 +80,10 @@ function M.set(on)
     M.noticeUntil = love.timer.getTime() + 2
 end
 
--- the body frame for one soldier, or nil to let the game pick its own
--- (_G[tag .. "_" .. state], which the swap above may already have replaced)
-function M.frame(soldier)
-    local sidearm = sargeSidearm and sargeSidearm.frame(soldier)
-    if sidearm then return sidearm end
-    local variant = M.variantFrame and M.variantFrame(soldier)
-    if variant then return variant end
-    -- one of the game's units given painted pieces by another mod (M.reskin)
-    local reskin = soldier and M.painted and M.painted.reskinFrame(soldier.tag, soldier.state)
-    if reskin then return reskin end
+-- A spec kit's frame while the swap is on (M.frame, script_frame.lua, asks after
+-- variants and reskins), or nil: the game's _G[tag .. "_" .. state], which the
+-- swap above may already have replaced.
+function M.extraFrame(soldier)
     if not (M.on and baked and soldier) then return nil end
     local kitName = soldier.spec and M.SPEC_KITS[soldier.spec]
     if not kitName then return nil end

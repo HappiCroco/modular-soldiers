@@ -2,7 +2,7 @@
 -- MODULAR SOLDIERS: PAINTED PIECES
 -- A unit's body parts painted by hand on a parts sheet: the head, the torso
 -- (upright, hunched, lying flat), the upper arms and forearms, three hands
--- (fist, open, gripping), thighs and shins, and the body on the ground. The rig
+-- (fist, open, gripping), thighs, shins, boots, and the body on the ground. The rig
 -- (script_rig.lua) puts the pictures together in every pose the unit has, so
 -- a handful of small pictures make the whole unit. Any piece left unpainted is
 -- drawn by the rig as usual.
@@ -28,10 +28,27 @@ M.painted = P
 
 local PIECES = { "head", "torso", "torsoCrouch", "torsoProne", "upperArmLeft", "upperArmRight",
     "forearmLeft", "forearmRight", "handFist", "handOpen", "handGrip", "thighLeft", "thighRight",
-    "shinLeft", "shinRight", "dead" }
+    "shinLeft", "shinRight", "bootDown", "bootSide", "dead" }
 P.PIECES = PIECES
 
+-- A file from Mods/<modId>/<rel> as love FileData, or nil. The engine reads it
+-- itself, so a unit mod carrying the engine needs no other mod (happiTweaks'
+-- modLibrary.readModFile looks in the same places).
 local function readFile(modId, rel)
+    local fs = love.filesystem
+    local places = {}
+    if fs.getSourceBaseDirectory then places[#places + 1] = fs.getSourceBaseDirectory() .. "/Mods/" end
+    if fs.getSaveDirectory then places[#places + 1] = fs.getSaveDirectory() .. "/Mods/" end
+    places[#places + 1] = "Mods/"
+    for _, base in ipairs(places) do
+        local f = io.open(base .. modId .. "/" .. rel, "rb")
+        if f then
+            local bytes = f:read("*a")
+            f:close()
+            if bytes and #bytes > 0 then return fs.newFileData(bytes, rel:match("[^/\\]+$") or rel) end
+        end
+    end
+    -- the soldier viewer and tests hand in their own reader
     if modLibrary and modLibrary.readModFile then return modLibrary.readModFile(modId, rel, true) end
 end
 
@@ -50,16 +67,18 @@ end
 local function readLayout(modId, rel)
     local fd = readFile(modId, rel)
     if not fd then return nil end
-    local chunk = loadstring(fd:getString(), "=" .. rel)
+    -- run in an empty environment, text only: load's env argument (LuaJIT has it), not setfenv,
+    -- which the QuarterMaster site's scan can't follow and holds a published mod for (2026-12-13)
+    local chunk = load(fd:getString(), "=" .. rel, "t", {})
     if not chunk then return nil end
-    setfenv(chunk, {})
     local ok, layout = pcall(chunk)
     return ok and type(layout) == "table" and type(layout.pieces) == "table" and layout or nil
 end
 
-local function makePiece(pixels, box)
+local function makePiece(pixels, box, includesBoot)
     if blank(pixels) then return nil end
-    return { image = love.graphics.newImage(pixels), ax = box[5], ay = box[6], bx = box[7], by = box[8] }
+    return { image = love.graphics.newImage(pixels), ax = box[5], ay = box[6], bx = box[7], by = box[8],
+        includesBoot = includesBoot, angle = box.angle, mirrored = box.mirrored, state = box.state }
 end
 
 -- Every painted piece in a folder, by name.
@@ -71,6 +90,7 @@ function P.load(modId, folder)
         return {}, 0
     end
     local pieces, count = {}, 0
+    local separateBoots = layout.separateBoots or layout.pieces.bootDown or layout.pieces.bootSide
     local sheetFile = readFile(modId, folder .. "/parts.png")
     local sheet = sheetFile and select(2, pcall(love.image.newImageData, sheetFile))
     if sheetFile and type(sheet) ~= "userdata" then
@@ -90,7 +110,8 @@ function P.load(modId, folder)
                 pixels = love.image.newImageData(w, h)
                 pixels:paste(sheet, 0, 0, x, y, w, h)
             end
-            pieces[name] = pixels and makePiece(pixels, box) or nil
+            local includesBoot = not separateBoots and (name == "shinLeft" or name == "shinRight")
+            pieces[name] = pixels and makePiece(pixels, box, includesBoot) or nil
             if pieces[name] then count = count + 1 end
         end
     end

@@ -7,9 +7,21 @@
 # hands, legs) can be painted by hand on a parts sheet and the rig puts them together
 # in every pose (script_paint.lua: paint / newUnit for a new unit, reskin for one of
 # the game's); docs/ holds the guides and templates/ the parts sheets to paint over.
+# Since 0.6.0 the drawing part is "the engine": script_engine.lua starts the newest
+# engine found (this mod's scripts, or a copy a unit mod carries as msEngine.lua,
+# built by tools/bundle.py); the F2 swap and weapon art are this mod's own extras.
+# The engine's loader module and its game patches are in qm/engine.toml (0.7.0),
+# the same ones every copy carries; this file holds the split scripts and the
+# Brandenburg Infiltrators' patches, which only this mod has.
 [manifest]
-version = "0.5.0"
+version = "0.7.2"
 priority = 20
+
+[[patches]]
+[patches.module]
+source = "script_frame.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/frame"
 
 [[patches]]
 [patches.module]
@@ -131,43 +143,11 @@ times = 1
 payload = "if modularSoldiers then modularSoldiers.drawSlungPrimary(soldier) end"
 
 [[patches]]
-[patches.pattern]
-target = "includes/urb_engine.lua"
-pattern = 'player.deco[#player.deco].name = dude.tag.."_dead"'
-position = "after"
-match_indent = true
-payload = "player.deco[#player.deco].modularVariant = dude.modularVariant"
-
-[[patches]]
-[patches.regex]
-target = "includes/drawFiles.lua"
-pattern = '_G\[player\.deco\[n\]\.name\]'
-position = "at"
-payload = '(modularSoldiers and modularSoldiers.decoFrame(player.deco[n]) or _G[player.deco[n].name])'
-
-# Soldiers whose look comes from their spec (commando) rather than their sprite
-# prefix: every body lookup in the soldier draw asks modularSoldiers.frame first.
-[[patches]]
-[patches.regex]
-target = "includes/drawFiles.lua"
-pattern = '_G\[soldier\.tag\.\."_"\.\.soldier\.state\]'
-position = "at"
-payload = '(modularSoldiers and modularSoldiers.frame(soldier) or _G[soldier.tag.."_"..soldier.state])'
-
-[[patches]]
 [patches.copy]
 target = "main.lua"
 position = "append"
 payload = '''
-require("includes/mods/modularSoldiers/rig")
-require("includes/mods/modularSoldiers/hands")
-require("includes/mods/modularSoldiers/props")
-require("includes/mods/modularSoldiers/dead")
-require("includes/mods/modularSoldiers/kits")
-require("includes/mods/modularSoldiers/poseEdits")
-require("includes/mods/modularSoldiers/poses")
+require("msEngine/modularSoldiers")
 require("includes/mods/modularSoldiers/weaponArt")
 require("includes/mods/modularSoldiers/game")
-require("includes/mods/modularSoldiers/variants")
-require("includes/mods/modularSoldiers/paint")
 '''

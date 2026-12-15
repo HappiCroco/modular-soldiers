@@ -1,26 +1,29 @@
--- Modular Soldiers parts sheet: kit ita, 16 pieces.
+-- Modular Soldiers parts sheet: kit ita, 18 pieces.
 -- Each piece: { x, y, width, height, pivot x, pivot y [, far joint x, far joint y] }:
 -- its box on parts.png and, inside the box, the joint it hangs from (and for limbs
 -- the joint it reaches to). Made by the soldier viewer (--template). Keep it next
 -- to your painted parts.png; don't move the boxes.
 return {
   kit = "ita",
+  separateBoots = true,
   pieces = {
-    head = { 10, 24, 33, 36, 16, 16 },
-    torso = { 116, 24, 67, 43, 33, 36 },
-    torsoCrouch = { 222, 24, 63, 72, 31, 65 },
-    torsoProne = { 328, 24, 57, 55, 28, 48 },
-    upperArmLeft = { 434, 24, 25, 33, 12, 12, 12, 22 },
-    upperArmRight = { 10, 120, 25, 33, 12, 12, 12, 22 },
-    forearmLeft = { 116, 120, 23, 38, 11, 11, 11, 30.2097 },
-    forearmRight = { 222, 120, 23, 38, 11, 11, 11, 30.2097 },
-    handFist = { 328, 120, 21, 26, 10, 13 },
-    handOpen = { 434, 120, 25, 25, 12, 14 },
-    handGrip = { 10, 182, 29, 26, 14, 13 },
-    thighLeft = { 116, 182, 35, 49, 17, 17, 17, 41.309 },
-    shinLeft = { 222, 182, 35, 40, 17, 7, 17, 29.5683 },
-    thighRight = { 328, 182, 35, 49, 17, 17, 17, 41.309 },
-    shinRight = { 10, 255, 33, 40, 16, 7, 16, 29.5683 },
-    dead = { 116, 255, 94, 116, 47, 58 },
+    head = { 10, 28, 33, 36, 16, 16 },
+    torso = { 116, 28, 67, 43, 33, 36, state = "idle", mirrored = false },
+    torsoCrouch = { 222, 28, 63, 72, 31, 65, state = "pinCover", mirrored = false },
+    torsoProne = { 328, 28, 57, 55, 28, 48, state = "proneAim", mirrored = false },
+    upperArmLeft = { 434, 28, 25, 33, 12, 12, 12, 22 },
+    upperArmRight = { 10, 128, 25, 33, 12, 12, 12, 22 },
+    forearmLeft = { 116, 128, 23, 38, 11, 11, 11, 30.2097 },
+    forearmRight = { 222, 128, 23, 38, 11, 11, 11, 30.2097 },
+    handFist = { 328, 128, 25, 25, 12, 13 },
+    handOpen = { 10, 194, 27, 28, 13, 15 },
+    handGrip = { 116, 194, 25, 25, 12, 13 },
+    thighLeft = { 222, 194, 35, 58, 17, 17, 17, 42.6125 },
+    shinLeft = { 328, 194, 33, 34, 16, 6, 16, 27.7916 },
+    thighRight = { 10, 280, 35, 55, 17, 17, 17, 40.0054 },
+    shinRight = { 116, 280, 33, 34, 16, 6, 16, 24.845 },
+    bootDown = { 222, 280, 35, 29, 17, 16 },
+    bootSide = { 328, 280, 45, 23, 22, 12, angle = 100 },
+    dead = { 10, 363, 94, 116, 47, 58 },
   },
 }

@@ -64,6 +64,67 @@ local function drawLimb(p, A, B, mirror)
     drawPiece(p, A[1], A[2], math.atan2(dy, dx) - math.pi / 2, mirror and -1 or 1, math.max(len / natural, 0.4))
 end
 
+-- Fit the forearm between its joints without stretching the cuff beyond the
+-- hand. On a continuous sleeve, fade the join into the upper arm's elbow.
+local function drawProneForearm(p, from, hand, mirror, elbowScale, wristScale, joined)
+    local w, h = p.image:getDimensions()
+    if not p.by or p.ay < 0 or p.by <= p.ay or p.by > h then return drawLimb(p, from, hand, mirror) end
+    local dx, dy = hand[1] - from[1], hand[2] - from[2]
+    local length = math.sqrt(dx * dx + dy * dy)
+    local natural = p.by - p.ay
+    local vertices = {}
+    local blendEnd = math.min(natural * 0.4, 5)
+    local function row(y, xScale, distance, alpha)
+        vertices[#vertices + 1] = { -p.ax * xScale, distance, 0, y / h, 1, 1, 1, alpha }
+        vertices[#vertices + 1] = { (w - p.ax) * xScale, distance, 1, y / h, 1, 1, 1, alpha }
+    end
+    row(0, elbowScale, -p.ay * math.min(length / natural, 1), joined and 0 or 1)
+    row(p.ay, elbowScale, 0, joined and 0.25 or 1)
+    if joined then
+        local t = blendEnd / natural
+        row(p.ay + blendEnd, elbowScale + (wristScale - elbowScale) * t, length * t, 1)
+    end
+    row(p.by, wristScale, length, 1)
+    row(h, wristScale, length + (h - p.by) * math.min(length / natural, 1), 1)
+    local mesh = lg.newMesh(vertices, "strip", "stream")
+    mesh:setTexture(p.image)
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(mesh, from[1], from[2], math.atan2(dy, dx) - math.pi / 2, mirror and -1 or 1, 1)
+    mesh:release()
+end
+
+-- The toe turns around the ankle while the shaft stays aligned to the shin.
+-- A small mesh blends the turn through the instep of the single painted boot.
+local function drawSideBoot(p, ankle, shinAngle, mode, footAngle)
+    local paintedAngle = p.angle or 58
+    if footAngle == paintedAngle then return drawPiece(p, ankle[1], ankle[2], shinAngle, mode, 1) end
+    local w, h = p.image:getDimensions()
+    local fx, fy = -math.sin(math.rad(paintedAngle)), math.cos(math.rad(paintedAngle))
+    local delta = math.rad(footAngle - paintedAngle)
+    local cols, rows = math.ceil(w / 4), math.ceil(h / 4)
+    local vertices, indices = {}, {}
+    for row = 0, rows do
+        for col = 0, cols do
+            local u, v = col / cols, row / rows
+            local x, y = u * w - p.ax, v * h - p.ay
+            local turn = delta * math.max(0, math.min(1, (x * fx + y * fy) / 6))
+            local c, s = math.cos(turn), math.sin(turn)
+            vertices[#vertices + 1] = { x * c - y * s, x * s + y * c, u, v, 1, 1, 1, 1 }
+            if row < rows and col < cols then
+                local i = #vertices
+                local below = i + cols + 1
+                for _, j in ipairs({ i, i + 1, below, i + 1, below + 1, below }) do indices[#indices + 1] = j end
+            end
+        end
+    end
+    local mesh = lg.newMesh(vertices, "triangles", "stream")
+    mesh:setVertexMap(indices)
+    mesh:setTexture(p.image)
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(mesh, ankle[1], ankle[2], shinAngle, mode, 1)
+    mesh:release()
+end
+
 -- A side's piece: "upperArm" -> upperArmLeft / upperArmRight. A side left
 -- unpainted borrows the other side's, mirrored.
 local function sidePiece(kit, name, side)
@@ -518,15 +579,64 @@ end
 -- the upper arm from the shoulder to the elbow over it (under it for
 -- foreTop). part = "upper" / "fore" draws one of them. False when this side
 -- has no painted pair, and the rig draws the arm.
+local function drawArmband(kit, p, q)
+    local a, c = kit.arm, kit.colors
+    local dx, dy = q[1] - p[1], q[2] - p[2]
+    local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+    local ux, uy = dx / len, dy / len
+    local reach = math.max(p[3], q[3]) + 1
+    local nx, ny = -uy * reach, ux * reach
+    local x, y = q[1] - ux * 1.3, q[2] - uy * 1.3
+    local function strip(from, to, col)
+        color(col)
+        lg.polygon("fill", x + ux * from + nx, y + uy * from + ny, x + ux * to + nx, y + uy * to + ny,
+            x + ux * to - nx, y + uy * to - ny, x + ux * from - nx, y + uy * from - ny)
+    end
+    lg.stencil(function() taper(p[1], p[2], p[3], q[1], q[2], q[3]) end, "replace", 1)
+    lg.setStencilTest("equal", 1)
+    local width = a.bandHalfWidth or 2.9
+    strip(-width, width, c.armbandShade)
+    local inner = width - 0.95
+    if a.bandStripes then
+        for i, stripe in ipairs(a.bandStripes) do
+            strip(-inner + (i - 1) * 2 * inner / 3, -inner + i * 2 * inner / 3, stripe)
+        end
+    else
+        strip(-inner, inner, c.armband)
+    end
+    lg.setStencilTest()
+end
+
 local function paintedArm(kit, arm, part)
     local upper, mirrorU = sidePiece(kit, "upperArm", arm.side)
     local fore, mirrorF = sidePiece(kit, "forearm", arm.side)
     if not (upper and fore) then return false end
     local S, E, H = arm.shoulder, arm.elbow, arm.hand
     local F = arm.foreFrom or E
-    local function drawUpper() if part ~= "fore" then drawLimb(upper, S, E, mirrorU) end end
-    local function drawFore() if part ~= "upper" then drawLimb(fore, F, H, mirrorF) end end
-    if arm.foreTop then drawUpper(); drawFore() else drawFore(); drawUpper() end
+    local function drawUpper()
+        if part == "fore" then return end
+        drawLimb(upper, S, E, mirrorU)
+        -- A pose-only armband (French prone poses) isn't baked into either
+        -- upper arm on the sheet because it appears on different sides.
+        if arm.band and not kit.arm.bandSide then
+            local rs = arm.radii and arm.radii[1] or kit.arm.shoulderR
+            local re = arm.radii and arm.radii[2] or kit.arm.elbowR
+            drawArmband(kit, { S[1], S[2], rs }, { E[1], E[2], re })
+        end
+    end
+    local joined = arm.prone and not (arm.foreFrom or arm.upperTop or arm.foreTop) and part == nil
+    local function drawFore()
+        if part == "upper" then return end
+        if arm.prone then
+            local a = kit.arm
+            local re = arm.foreR or (arm.radii and arm.radii[2]) or a.elbowR
+            local rw = (arm.radii and arm.radii[3]) or a.wristR
+            drawProneForearm(fore, F, H, mirrorF, re / a.elbowR, rw / a.wristR, joined)
+        else
+            drawLimb(fore, F, H, mirrorF)
+        end
+    end
+    if arm.foreTop or joined then drawUpper(); drawFore() else drawFore(); drawUpper() end
     return true
 end
 
@@ -644,39 +754,7 @@ local function drawArm(kit, arm, bodyAngle, part)
         end
         if not bare then
             shadedSegment(p, q)
-            if arm.band and part ~= "fore" then
-                -- (feld_idle / volks_idle: red cloth wraps the whole sleeve
-                -- near the elbow.) Clip the strip to the same fill as the arm
-                -- so it meets the outline even as the sleeve tapers.
-                local dx, dy = q[1] - p[1], q[2] - p[2]
-                local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
-                local ux, uy = dx / len, dy / len
-                local reach = math.max(p[3], q[3]) + 1
-                local nx, ny = -uy * reach, ux * reach
-                local x, y = q[1] - ux * 1.3, q[2] - uy * 1.3
-                local function strip(from, to, col)
-                    color(col)
-                    lg.polygon("fill", x + ux * from + nx, y + uy * from + ny,
-                        x + ux * to + nx, y + uy * to + ny,
-                        x + ux * to - nx, y + uy * to - ny,
-                        x + ux * from - nx, y + uy * from - ny)
-                end
-                lg.stencil(function()
-                    taper(p[1], p[2], p[3], q[1], q[2], q[3])
-                end, "replace", 1)
-                lg.setStencilTest("equal", 1)
-                local width = a.bandHalfWidth or 2.9
-                strip(-width, width, c.armbandShade)
-                local inner = width - 0.95
-                if a.bandStripes then
-                    for i, stripe in ipairs(a.bandStripes) do
-                        strip(-inner + (i - 1) * 2 * inner / 3, -inner + i * 2 * inner / 3, stripe)
-                    end
-                else
-                    strip(-inner, inner, c.armband)
-                end
-                lg.setStencilTest()
-            end
+            if arm.band and part ~= "fore" then drawArmband(kit, p, q) end
             return
         end
         bareSegment(p, q)
@@ -889,6 +967,9 @@ R.HAND_KIND = {
 local function paintedHand(kit, arm)
     local H = arm.hand
     local map = arm.grip and arm.grip.map
+    -- This grip is drawn as fingertips peeking around the helmet. A whole
+    -- fist shows through the gap beside the rim and reads as an extra hand.
+    if map == "wrap" and arm.grip.under then return false end
     local kind = R.HAND_KIND[map or ""] or ((arm.grip and arm.grip.kind == "palm") and "handOpen") or "handFist"
     local p = piece(kit, kind) or piece(kit, "handFist")
     if not p then return false end
@@ -1200,16 +1281,22 @@ local function gaiterBlock(kit, edge, G, A, nx, ny, wEnd)
     end
 end
 
-local function drawLeg(kit, leg, side)
-    -- painted: the thigh from the hip to the knee, the shin (with the boot)
-    -- from the knee to the foot
-    local thigh, mirrorT = sidePiece(kit, "thigh", side)
-    local shin, mirrorS = sidePiece(kit, "shin", side)
-    if thigh and shin then
+local function drawLeg(kit, leg, side, part)
+    local mode = leg.toe or (side == "left" and -1 or "down")
+    local down = mode == "down"
+    local paintedBoot = not part and piece(kit, down and "bootDown" or "bootSide")
+    local thigh, mirrorT, shin, mirrorS
+    if not part then
+        thigh, mirrorT = sidePiece(kit, "thigh", side)
+        shin, mirrorS = sidePiece(kit, "shin", side)
+    end
+    -- Older sheets have the boot painted into the shin, up to the foot pivot.
+    if not paintedBoot and thigh and shin and shin.includesBoot then
         drawLimb(thigh, leg.hip, leg.knee, mirrorT)
         drawLimb(shin, leg.knee, leg.foot, mirrorS)
         return
     end
+    if shin and shin.includesBoot then shin = nil end
     local L = kit.leg
     local c = kit.colors
     local ow = kit.ow
@@ -1220,7 +1307,6 @@ local function drawLeg(kit, leg, side)
     -- the ankle: the boot's back end, where the shin stops; the boot reaches
     -- on past the foot point (an elongated oval along the shin)
     local A = { F[1] - ux * L.bootRy * 0.5, F[2] - uy * L.bootRy * 0.5 }
-    F = { F[1] + ux * L.bootRy * 0.35, F[2] + uy * L.bootRy * 0.35 }
     local edge = tone(kit, leg.edge or "outline")
     -- (second pass, from 5x crops of the prone sprites: the game's legs are
     -- chunky blocks, not tubes; the shin is short, seen end-on as he lies;
@@ -1228,8 +1314,7 @@ local function drawLeg(kit, leg, side)
     -- sole with a dark rim)
     -- (gaiterDown: where the foot digs in toe-down, the shin stands up and
     -- more of the gaiter shows than on the side-lying leg)
-    local toeDown = (leg.toe or (side == "left" and -1 or "down")) == "down"
-    local g = leg.gaiter or (toeDown and L.gaiterDown) or L.gaiter or 0.35
+    local g = leg.gaiter or (down and L.gaiterDown) or L.gaiter or 0.35
     local G = { K[1] + (A[1] - K[1]) * g, K[2] + (A[2] - K[2]) * g }
     local fill = c.trousers or c.uniform
     local nx, ny = -uy, ux -- across the shin
@@ -1246,8 +1331,8 @@ local function drawLeg(kit, leg, side)
     -- on its side, the toe sideways; across the shin, -1 = to his left in
     -- these frames). Game: the left foot lies on its side, toe out to the
     -- left (up-left on screen); the right foot points down.
-    local mode = leg.toe or (side == "left" and -1 or "down")
-    local down = mode == "down"
+    local toeSide = leg.toeSide or (side == "right" and -1 or 1)
+    local sideAngle = leg.footAngle or L.footAngle or 58
     -- A strongly bent leg needs the rounded knee to join the trouser cuff.
     local angularTrousers = L.angularTrousers == true or (L.angularTrousers == "straight" and down)
     local s = down and 1 or mode
@@ -1257,20 +1342,47 @@ local function drawLeg(kit, leg, side)
     local function at(p, along, across) return p[1] + ux * along + nx * across, p[2] + uy * along + ny * across end
     local hipR, kneeR = leg.hipR or L.hipR, leg.kneeR or L.kneeR
     local shinR = leg.shinR or L.shinR or kneeR * 0.9
+    local hdx, hdy = K[1] - H[1], K[2] - H[2]
+    local hd = math.max(0.01, math.sqrt(hdx * hdx + hdy * hdy))
+    local hx, hy = -hdy / hd * hipR, hdx / hd * hipR
+    local kx, ky = nx * kneeR, ny * kneeR
+    local function trouserStraps()
+        if not c.trouserStrap then return end
+        color(c.trouserStrap)
+        lg.setLineWidth(1.35)
+        for _, t in ipairs({ 0.27, 0.41 }) do
+            local x, y = K[1] - hdx * t, K[2] - hdy * t
+            local bx, by = (kx + (hx - kx) * t) * 0.8, (ky + (hy - ky) * t) * 0.8
+            lg.line(x - bx, y - by, x + bx, y + by)
+        end
+        lg.setLineWidth(1)
+    end
+    if part == "thigh" then
+        color(edge)
+        taper(H[1], H[2], hipR + ow, K[1], K[2], kneeR + ow)
+        shadedTaper(kit, fill, { H[1], H[2], hipR }, { K[1], K[2], kneeR })
+        if angularTrousers then trouserStraps() end
+        return
+    end
     local function trousers()
+        if thigh and shin then return end
+        if thigh or shin then
+            local a, b = { H[1], H[2], hipR }, { K[1], K[2], kneeR }
+            if thigh then a, b = b, { G[1], G[2], shinR } end
+            color(edge)
+            taper(a[1], a[2], a[3] + ow, b[1], b[2], b[3] + ow)
+            shadedTaper(kit, fill, a, b)
+            return
+        end
         if not angularTrousers then
             shadedTaper(kit, fill, { H[1], H[2], hipR }, { K[1], K[2], kneeR }, { G[1], G[2], shinR })
             return
         end
         -- (fj / vg / frie proneAim): a straight-edged trouser cuff, with a
         -- broad knee and a flat hem where it meets the boot.
-        local hdx, hdy = K[1] - H[1], K[2] - H[2]
-        local hd = math.max(0.01, math.sqrt(hdx * hdx + hdy * hdy))
-        local hx, hy = -hdy / hd * hipR, hdx / hd * hipR
         -- Tuck the upper edge under the torso so the thighs join at the waist.
         local topX = H[1] - hdx / hd * hipR
         local topY = H[2] - hdy / hd * hipR
-        local kx, ky = nx * kneeR, ny * kneeR
         local sx, sy = nx * shinR * 1.1, ny * shinR * 1.1
         local points = { topX - hx, topY - hy, K[1] - kx, K[2] - ky, G[1] - sx, G[2] - sy,
             G[1] + sx, G[2] + sy, K[1] + kx, K[2] + ky, topX + hx, topY + hy }
@@ -1281,16 +1393,7 @@ local function drawLeg(kit, leg, side)
                 math.min(topX, K[1], G[1]) - reach, math.min(topY, K[2], G[2]) - reach,
                 math.max(topX, K[1], G[1]) + reach, math.max(topY, K[2], G[2]) + reach)
         end
-        if c.trouserStrap then
-            color(c.trouserStrap)
-            lg.setLineWidth(1.35)
-            for _, t in ipairs({ 0.27, 0.41 }) do
-                local x, y = K[1] - hdx * t, K[2] - hdy * t
-                local bx, by = (kx + (hx - kx) * t) * 0.8, (ky + (hy - ky) * t) * 0.8
-                lg.line(x - bx, y - by, x + bx, y + by)
-            end
-            lg.setLineWidth(1)
-        end
+        trouserStraps()
     end
     local gdx, gdy = A[1] - G[1], A[2] - G[2]
     local a0 = tall and -math.sqrt(gdx * gdx + gdy * gdy) or -1
@@ -1312,7 +1415,7 @@ local function drawLeg(kit, leg, side)
         -- The toe is always on the inside, toward the other leg (checked on
         -- allied/axis/ss proneAim and pinned: the right leg's toe on the
         -- left, the US pinned left leg's on the right); leg.toeSide overrides
-        local ts = leg.toeSide or (side == "right" and -1 or 1)
+        local ts = toeSide
         -- (the US toe is a little smaller, 12x crop: it kept touching the
         -- other boot)
         local r = tall and 1 or 0.8
@@ -1355,7 +1458,7 @@ local function drawLeg(kit, leg, side)
         -- (measured: the game's left boot runs at 45 deg up-left on screen
         -- while its shin runs up-right: ~70 deg between them)
         -- (leg.footAngle: per pose, turned in the editor with the wheel on the foot)
-        local fa = math.rad(leg.footAngle or L.footAngle or 58)
+        local fa = math.rad(sideAngle)
         fx = ux * math.cos(fa) + nx * s * math.sin(fa)
         fy = uy * math.cos(fa) + ny * s * math.sin(fa)
         gx, gy = -fy, fx
@@ -1387,32 +1490,56 @@ local function drawLeg(kit, leg, side)
     local heel
     if not down then
         local la, wb = fl * 0.85, L.footW or w * 0.75
-        -- (the heel stands apart from the toe; on the US boot the
-        -- white gaiter cuts between the two browns) the heel sits BEHIND the
-        -- ankle, on the far side of the shin from the toe, and the shin
-        -- (gaiter / boot shaft) is drawn over the gap between them
         local hl, hw = L.heelL or 2.6, L.heelW or 3.2 -- half sizes
-        local back = w * 0.85 + hl * 0.8
+        -- Keep the heel tucked under the ankle, joined to the foot's sole.
+        -- A heel sticking out along the shin makes the boot read as a T.
+        local back = math.min(w * 0.62, hl)
         local hcx = A[1] - fx * back + gx * (wb * 0.25)
         local hcy = A[2] - fy * back + gy * (wb * 0.25)
-        local ax, ay, bx2, by2 = fx, fy, gx, gy -- the box's long and short axes
-        -- L.heelOnShin (German jackboot, 8x crop of axis_pinned): the heel
-        -- is a spur running on past the ankle along the shin's line, the toe
-        -- turned off square to it, so the boot reads as a V
-        if L.heelOnShin then
-            hcx, hcy = A[1] + ux * (hl + 1), A[2] + uy * (hl + 1)
-            ax, ay, bx2, by2 = ux, uy, nx, ny
-        end
         heel = {}
         for _, q in ipairs({ { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } }) do
-            heel[#heel + 1] = hcx + ax * hl * q[1] + bx2 * hw * q[2]
-            heel[#heel + 1] = hcy + ay * hl * q[1] + by2 * hw * q[2]
+            heel[#heel + 1] = hcx + fx * hl * q[1] + gx * hw * q[2]
+            heel[#heel + 1] = hcy + fy * hl * q[1] + gy * hw * q[2]
         end
     end
-    if not angularTrousers then
+    if part ~= "boot" and not (thigh or shin or angularTrousers) then
         color(edge)
-        taper(H[1], H[2], L.hipR + ow, K[1], K[2], L.kneeR + ow)
-        taper(K[1], K[2], L.kneeR + ow, G[1], G[2], shinR + ow)
+        taper(H[1], H[2], hipR + ow, K[1], K[2], kneeR + ow)
+        taper(K[1], K[2], kneeR + ow, G[1], G[2], shinR + ow)
+    end
+    local function finishLeg()
+        if part == "boot" then return end
+        if not tall and not shin then
+            if down then
+                local x, y = at(A, bh * 0.55, 0)
+                gaiterBlock(kit, edge, G, { x, y }, nx, ny, L.ankleR * 1.15)
+            else
+                gaiterBlock(kit, edge, G, A, nx, ny)
+            end
+        end
+        trousers()
+        if not tall and not shin then
+            lg.setColor(mix(fill, 0, 0.3))
+            lg.setLineWidth(1.4)
+            local bx, by = G[1] - ux * 1.4, G[2] - uy * 1.4
+            lg.line(bx - nx * kneeR * 0.7, by - ny * kneeR * 0.7, bx + nx * kneeR * 0.7, by + ny * kneeR * 0.7)
+            lg.setLineWidth(1)
+        end
+        if thigh then drawLimb(thigh, H, K, mirrorT) end
+        if shin then drawLimb(shin, K, A, mirrorS) end
+    end
+    if paintedBoot then
+        local angle = math.atan2(uy, ux) - math.pi / 2
+        if down then
+            drawPiece(paintedBoot, A[1], A[2], angle, toeSide, 1)
+        else
+            drawSideBoot(paintedBoot, A, angle, mode, sideAngle)
+        end
+        finishLeg()
+        return
+    elseif part == "clothing" then
+        finishLeg()
+        return
     end
     -- the boot: dark leather, lighter toward the middle, a shine down the
     -- shaft (tall boots) masked to the boot
@@ -1424,7 +1551,7 @@ local function drawLeg(kit, leg, side)
         -- tall boots: no gaiter covers the hook's inside, so a soft dark
         -- fold marks where the toe bends away from the shaft
         if tall then
-            local ts = leg.toeSide or (side == "right" and -1 or 1)
+            local ts = toeSide
             local o = w * 1.25
             lg.setColor(mix(c.boot, 0, 0.45))
             lg.setLineWidth(1.2)
@@ -1433,13 +1560,6 @@ local function drawLeg(kit, leg, side)
             local x3, y3 = at(A, bh - 7, (o + 2.4) * ts)
             lg.line(x1, y1, x2, y2, x3, y3)
             lg.setLineWidth(1)
-        end
-        -- lower leg (US): the canvas gaiter, over the boot's mouth
-        -- (12x crop of the US boot: the heel band is a thin
-        -- ~3 px strip) the gaiter reaches on into the boot's mouth
-        if not tall then
-            local gx2, gy2 = at(A, bh * 0.55, 0)
-            gaiterBlock(kit, edge, G, { gx2, gy2 }, nx, ny, L.ankleR * 1.15)
         end
         local smooth = chaikin(boot, 2)
         lg.stencil(function() fillPoly(smooth) end, "replace", 1)
@@ -1453,7 +1573,7 @@ local function drawLeg(kit, leg, side)
             -- (14x crop of axis_pinned) the worn leather's dark patches: two
             -- soft near-black blots under the sole, side by side, and one
             -- down the toe; each a few rings fading out
-            local ts = leg.toeSide or (side == "right" and -1 or 1)
+            local ts = toeSide
             local o = w * 1.25
             -- (16x crop) the whole upper boot is dark, only the shaft
             -- toward the trousers stays light olive: a dark wash from the end
@@ -1486,18 +1606,10 @@ local function drawLeg(kit, leg, side)
             lg.setLineWidth(1)
         end
         lg.setStencilTest()
-        trousers()
-        if not tall then -- (the German trousers run straight into the boot)
-            lg.setColor(mix(fill, 0, 0.3))
-            lg.setLineWidth(1.4)
-            local bx, by = G[1] - ux * 1.4, G[2] - uy * 1.4
-            lg.line(bx - nx * L.kneeR * 0.7, by - ny * L.kneeR * 0.7, bx + nx * L.kneeR * 0.7, by + ny * L.kneeR * 0.7)
-            lg.setLineWidth(1)
-        end
+        finishLeg()
         return
     end
-    -- side-lying: both edges first (shaft and foot read as one boot), then
-    -- the shaft's leather, then the foot bean over it
+    -- Side-lying: outline the whole boot, then lay the vamp over the shaft.
     local shaft = chaikin(boot, 1)
     color(edge)
     lg.setLineJoin("bevel")
@@ -1509,6 +1621,8 @@ local function drawLeg(kit, leg, side)
     fillPoly(shaft)
     fillPoly(bean)
     fillPoly(heel)
+    local mcx, mcy = at(A, -1, 0)
+    meshShape(boot, { fill = c.boot, light = c.bootLight or c.boot, smooth = 1, cx = mcx, cy = mcy })
     -- the heel block: lighter leather, its own thin dark edge where it meets
     -- the foot (game: the heel reads as a separate little box)
     lg.setColor(mix(c.boot, 0, 0.35))
@@ -1542,23 +1656,7 @@ local function drawLeg(kit, leg, side)
     lg.setColor(mix(c.boot, 1, 0.12))
     lg.circle("fill", px - fx * 0.4 - gx * 0.3, py - fy * 0.4 - gy * 0.3, tr - 0.9)
     lg.setStencilTest()
-    -- the shin over the foot's back, between toe and heel: the boot shaft
-    -- (tall boots), or the canvas gaiter (US) with the short boot top under it
-    local mcx, mcy = at(A, -1, 0)
-    meshShape(boot, { fill = c.boot, light = c.bootLight or c.boot, smooth = 1, cx = mcx, cy = mcy })
-    if not tall then gaiterBlock(kit, edge, G, A, nx, ny) end
-    -- trousers: the thigh, then the short shin down to the lower leg, with
-    -- the lower leg's edge showing where they meet
-    trousers()
-    -- the hem bloused over the gaiter top; the
-    -- German trousers run straight into the boot, no line
-    if not tall then
-        lg.setColor(mix(fill, 0, 0.3))
-        lg.setLineWidth(1.4)
-        local bx, by = G[1] - ux * 1.4, G[2] - uy * 1.4
-        lg.line(bx - nx * L.kneeR * 0.7, by - ny * L.kneeR * 0.7, bx + nx * L.kneeR * 0.7, by + ny * L.kneeR * 0.7)
-        lg.setLineWidth(1)
-    end
+    finishLeg()
 end
 
 local function drawList(kit, list)
@@ -1575,7 +1673,7 @@ local function rotate(x, y, deg)
     return x * c - y * s, x * s + y * c
 end
 
-function R.draw(kit, pose)
+local function poseKit(kit, pose)
     -- kit.proneEdges: outline colours that replace the kit's when he lies
     -- flat (pose.legs). The Wehrmacht's prone and pinned frames are drawn
     -- with dark grey edges all round, though standing he has black ones
@@ -1583,8 +1681,54 @@ function R.draw(kit, pose)
     if pose.legs and kit.proneEdges then
         local k2 = setmetatable({ colors = setmetatable({}, { __index = kit.colors }) }, { __index = kit })
         for name, hex in pairs(kit.proneEdges) do k2.colors[name] = hex end
-        kit = k2
+        return k2
     end
+    return kit
+end
+
+local function gearMirrored(kit, pose)
+    return not not (pose.gearFlip and kit.gearFlip ~= false)
+end
+
+local function bodyOverride(kit, pose)
+    return pose.bodyParts and pose.bodyParts[kit.name]
+end
+
+local function drawBack(kit, pose)
+    if not pose.back then return end
+    drawList(kit, pose.back)
+    if pose.legs then drawList(kit, kit.legWear) end
+end
+
+local function drawTorso(kit, pose, includeSharedCoverGear)
+    drawList(kit, kit.torso)
+    lg.push()
+    if gearMirrored(kit, pose) then lg.scale(-1, 1) end
+    drawList(kit, bodyOverride(kit, pose) or (pose.legs and kit.proneBody)
+        or (pose.gear and kit.crouchBody) or kit.body)
+    if pose.gear then drawList(kit, kit.crouchGear or (includeSharedCoverGear and pose.gear) or nil) end
+    if pose.legs then drawList(kit, kit.proneGear) end
+    lg.pop()
+end
+
+local function drawCoverGear(kit, pose)
+    if not pose.gear or kit.crouchGear then return end
+    lg.push()
+    if gearMirrored(kit, pose) then lg.scale(-1, 1) end
+    drawList(kit, pose.gear)
+    lg.pop()
+end
+
+local function drawHead(kit)
+    local hp = kit.parts.helmet
+    helmet(kit, hp.rx, hp.ry)
+    if hp.camo and not piece(kit, "head") then
+        camo(kit, function() lg.ellipse("fill", 0, 0, hp.rx, hp.ry) end, -hp.rx, -hp.ry, hp.rx, hp.ry)
+    end
+end
+
+function R.draw(kit, pose)
+    kit = poseKit(kit, pose)
     local h = pose.helmet
     local bodyAngle = pose.body and pose.body.angle or 0
     local bandSide = not pose.hideArmband and (pose.bandSide or kit.arm.bandSide)
@@ -1600,7 +1744,7 @@ function R.draw(kit, pose)
                 grip = p.grip, handAngle = p.handAngle, tone = p.tone, radii = p.radii, foreFrom = p.foreFrom,
                 foreR = p.foreR, crease = p.crease, sleeve = p.sleeve, foreTop = p.foreTop,
                 upperTone = p.upperTone, oneShape = p.oneShape, upperTop = p.upperTop, sleeveShape = p.sleeveShape,
-                edge = pose.armEdge, band = kit.colors.armband and side == bandSide, side = side,
+                edge = pose.armEdge, band = kit.colors.armband and side == bandSide, side = side, prone = pose.legs ~= nil,
             }
         end
     end
@@ -1632,6 +1776,11 @@ function R.draw(kit, pose)
     local paintedTorso = kit.images and ((pose.legs and piece(kit, "torsoProne"))
         or (not pose.legs and pose.gear and (piece(kit, "torsoCrouch") or piece(kit, "torso")))
         or (not pose.legs and not pose.gear and piece(kit, "torso"))) or nil
+    local override = bodyOverride(kit, pose)
+    if paintedTorso and override then
+        local source = paintedTorso.state and soldierPoses and soldierPoses.get(paintedTorso.state, kit.name)
+        if not source or bodyOverride(kit, source.flipY or source) ~= override then paintedTorso = nil end
+    end
     -- legs (prone states) under everything, then the lower back and belt
     -- (pose.back: parts in body space, like kit.body)
     if pose.legs and kit.leg then
@@ -1639,14 +1788,11 @@ function R.draw(kit, pose)
             if pose.legs[side] then drawLeg(kit, pose.legs[side], side) end
         end
     end
-    if pose.back and not paintedTorso then
+    if pose.back and (not paintedTorso or not pose.legs) then
         lg.push()
         lg.translate(h[1], h[2])
         lg.rotate(math.rad(bodyAngle))
-        drawList(kit, pose.back)
-        -- kit.legWear: the kit's own pieces over the thighs (the officer's
-        -- tunic skirt), helmet-relative like pose.back
-        if pose.legs and kit.legWear then drawList(kit, kit.legWear) end
+        drawBack(kit, pose)
         lg.pop()
     end
     -- arms first, tucked under the torso (as in the game: the torso oval covers
@@ -1663,46 +1809,17 @@ function R.draw(kit, pose)
             drawArm(kit, arms[side], bodyAngle)
         end
     end
+    lg.push()
+    lg.translate(h[1], h[2])
+    lg.rotate(math.rad(bodyAngle))
     if paintedTorso then
-        lg.push()
-        lg.translate(h[1], h[2])
-        lg.rotate(math.rad(bodyAngle))
-        if pose.gearFlip and kit.gearFlip ~= false then lg.scale(-1, 1) end
-        drawPiece(paintedTorso, 0, 0)
-        lg.pop()
-        if pose.back and pose.legs and kit.legWear then
-            lg.push()
-            lg.translate(h[1], h[2])
-            lg.rotate(math.rad(bodyAngle))
-            drawList(kit, kit.legWear)
-            lg.pop()
-        end
+        local mirror = gearMirrored(kit, pose) ~= (paintedTorso.mirrored == true)
+        drawPiece(paintedTorso, 0, 0, 0, mirror and -1 or 1)
+        drawCoverGear(kit, pose)
     else
-    lg.push()
-    lg.translate(h[1], h[2])
-    lg.rotate(math.rad(bodyAngle))
-    drawList(kit, kit.torso)
+        drawTorso(kit, pose, true)
+    end
     lg.pop()
-    lg.push()
-    lg.translate(h[1], h[2])
-    lg.rotate(math.rad(bodyAngle))
-    -- Some poses mirror the stock Wehrmacht's gear. Kits with fixed gear
-    -- placement can opt out while still borrowing the pose.
-    if pose.gearFlip and kit.gearFlip ~= false then lg.scale(-1, 1) end
-    -- kit.proneBody: the back gear as it sits when he lies flat (pose.legs),
-    -- if the kit's differs from standing
-    -- kit.crouchBody: the same for the hunch (pose.gear), where crouchGear
-    -- shows the pack's pieces moved
-    drawList(kit, (pose.bodyParts and pose.bodyParts[kit.name]) or
-        (pose.legs and kit.proneBody) or (pose.gear and kit.crouchBody) or kit.body)
-    -- pose.gear: more of his kit seen when he hunches (pinCover: canteen,
-    -- pouches, the haversack over the pack), body space, on top of the pack
-    drawList(kit, pose.gear and kit.crouchGear or pose.gear)
-    -- kit.proneGear: what only shows when he lies flat (pose.legs: the
-    -- sarge's entrenching tool strapped on his back)
-    if pose.legs then drawList(kit, kit.proneGear) end
-    lg.pop()
-    end -- (the rig's torso, when none is painted)
     props("body")
     -- pose.over = { side = true }: an arm lying over the torso and back gear
     -- but under the helmet (German pinCover: the right arm flung out)
@@ -1725,10 +1842,7 @@ function R.draw(kit, pose)
     lg.translate(h[1], h[2])
     lg.rotate(math.rad(h[3] or bodyAngle)) -- no helmet angle: it faces where the body faces
     local hp = kit.parts.helmet
-    helmet(kit, hp.rx, hp.ry)
-    if hp.camo and not piece(kit, "head") then
-        camo(kit, function() lg.ellipse("fill", 0, 0, hp.rx, hp.ry) end, -hp.rx, -hp.ry, hp.rx, hp.ry)
-    end
+    drawHead(kit)
     lg.pop()
     if pose.front and arms[pose.front] then
         local fa = arms[pose.front]
@@ -1810,6 +1924,7 @@ end
 
 -- The rig's single pieces, for the parts-sheet maker (tools/soldierViewer/template.lua),
 -- which draws each one on its own as the picture to paint over.
-R.pieces = { helmet = helmet, arm = drawArm, hand = drawHand, list = drawList, leg = drawLeg }
+R.pieces = { head = drawHead, helmet = helmet, torso = drawTorso, back = drawBack,
+    poseKit = poseKit, gearMirrored = gearMirrored, arm = drawArm, hand = drawHand, list = drawList, leg = drawLeg }
 
 return soldierRig

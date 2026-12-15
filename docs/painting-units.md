@@ -1,7 +1,7 @@
 # Paint a unit
 
 Modular Soldiers builds every soldier from body parts and moves them into each pose: aiming, reloading,
-throwing, lying down, dying. So to make a unit look your way you don't draw every frame. You paint **16 small
+throwing, lying down, dying. So to make a unit look your way you don't draw every frame. You paint **up to 18 small
 pieces** on one sheet, and the mod puts them together in all of his poses.
 
 The same sheet works two ways:
@@ -34,7 +34,7 @@ shows soldiers at half size, so the boxes are twice the size he appears on scree
 |---|---|---|
 | `head` | Helmet, cap or bare head, from above | Centred on the red cross, turned with his head |
 | `torso` | Shoulders, back and the gear on it (pack, straps) | The red cross is where the head sits; turned with his body |
-| `torsoCrouch` | The same, hunched in cover | Used when he ducks; falls back to `torso` |
+| `torsoCrouch` | The same, with the kit's hunched gear | Included only when the torso art differs in cover. Falls back to `torso`, and the rig draws any shared cover gear |
 | `torsoProne` | The same, lying flat: back, belt, pouches | Used when he lies down or is pinned |
 | `upperArmLeft`, `upperArmRight` | Shoulder to elbow | Hangs from the shoulder (top cross) and is **stretched lengthwise** to reach the elbow (bottom cross) in each pose |
 | `forearmLeft`, `forearmRight` | Elbow to wrist, sleeve and cuff | Hangs from the elbow, stretched to reach the hand |
@@ -42,11 +42,19 @@ shows soldiers at half size, so the boxes are twice the size he appears on scree
 | `handOpen` | An open hand | Reaching, pointing, catching |
 | `handGrip` | A hand round a grip or handle | Pistol grips, magazines, reloading |
 | `thighLeft`, `thighRight` | Hip to knee (lying down) | Like the arms: hangs from the hip, stretched to the knee |
-| `shinLeft`, `shinRight` | Knee to foot, boot included (lying down) | Hangs from the knee, stretched to the foot |
+| `shinLeft`, `shinRight` | Knee to ankle, including any gaiter | Hangs from the knee, stretched to the ankle |
+| `bootDown` | Complete boot with its toe dug in, seen from the heel | Sits at the ankle and turns with the shin |
+| `bootSide` | Complete boot lying on its side | Sits at the ankle and turns with the shin and the pose's foot angle |
 | `dead` | The body on the ground, seen from the front | Shown as it is, centred |
 
 Left and right mean **his** left and right. Facing down, his left is on your right. Paint only one side if you
 like: the other side borrows it mirrored. The left hand is the right hand mirrored.
+When a prone grip shows only fingertips around the helmet, the rig draws those fingertips in the kit's colours.
+
+Each boot box serves both feet. Keep the ankle on the red cross and the toe on the same side as in the
+template. The rig mirrors the boot when the pose calls for it and keeps the boot at its painted size.
+For `bootSide`, the toe turns at the instep while the shaft stays aligned with the shin.
+Older sheets with boots painted into the shins still load with their original knee-to-foot layout.
 
 Leave out the rifle, his shadow and muzzle flashes: the game draws those. Radios, bazookas and the other things
 he holds are drawn by the mod.

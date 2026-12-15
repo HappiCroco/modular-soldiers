@@ -1175,14 +1175,20 @@ P["idle@french"] = clone(P.idle)
 P["idle@french"].helmet = { 3.9, 0.7, -3.5 }
 P["proneAim@french"] = clone(P["pinned@allied"])
 P["proneAim@french"].helmet = { 0, 42.6, -7 }
-P["proneAim@french"].left.elbow = { -25.3, 29 }
-P["proneAim@french"].left.foreFrom = { -23, 33 }
+P["proneAim@french"].left.elbow = { -28, 29 }
+P["proneAim@french"].left.foreFrom = { -26, 34 }
 P["proneAim@french"].bandSide = "right"
+-- The French aim frame borrows the US leg layout, but its free boot points
+-- away from the straight leg and the planted leg reaches farther up-frame.
+P["proneAim@french"].legs.right.toe = 1
+P["proneAim@french"].legs.right.footAngle = 65
+P["proneAim@french"].legs.left.foot[2] = P["proneAim@french"].legs.left.foot[2] - 4
 P["proneAim@french"].back = { { "seat", 0, 0, 0 }, { "waistFold", 0, 0, 0 }, { "lowerBack", 0, -23, 0 } }
 P["proneFire@french"] = P["proneAim@french"]
 P["pinned@french"] = clone(P.pinned)
 P["pinned@french"].helmet = { -0.6, 40.8, 5 }
 P["pinned@french"].bandSide = "left"
+P["pinned@french"].gearFlip = true
 P["pinned@french"].back = { { "seat", 0, 0, 0 }, { "waistFold", 8, 0, -11 }, { "lowerBack", 0, -23, 0 } }
 P["pinned@french"].legs.left.knee[1] = -23.2
 P["pinned@french"].left.elbow = { -24, 30.5 }

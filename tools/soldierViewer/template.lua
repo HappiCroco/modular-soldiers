@@ -4,7 +4,7 @@
 --   parts.png   one box per body part, each drawn by the rig on its own: the
 --               head, the torso (upright / hunched / lying flat), each upper
 --               arm and forearm, three hands (fist, open, gripping), each thigh
---               and shin, and the body on the ground. Paint over it.
+--               and shin, both boot positions, and the body on the ground.
 --   guides.png  same size, transparent: the joints each piece hangs from (red)
 --               and, for limbs, the far joint it stretches to (red, joined by a
 --               line); the blue arrow is the way he faces / the fingers point.
@@ -19,7 +19,7 @@ local T = {}
 
 local PAD = 4
 local GAP = 10
-local LABEL = 14
+local LABEL = 18 -- room for the default font's descenders above each box
 local MAX_W = 460
 local WORK = 256 -- scratch canvas; pieces are drawn around its centre
 
@@ -86,17 +86,6 @@ local function armLengths(kit, poseKit)
     return clamp(u / n), clamp(f / n)
 end
 
-local function legLengths(poseKit)
-    local pose = soldierPoses.get("proneAim", poseKit)
-    local t, s, n = 0, 0, 0
-    for _, side in ipairs({ "left", "right" }) do
-        local leg = pose and pose.legs and pose.legs[side]
-        if leg then t, s, n = t + dist(leg.hip, leg.knee), s + dist(leg.knee, leg.foot), n + 1 end
-    end
-    if n == 0 then return 24, 22 end
-    return t / n, s / n
-end
-
 -- Draws fn() around the centre of a scratch canvas and crops it to what was
 -- drawn. Returns the pixels and the pivot inside them, or nil if empty.
 local function render(fn, clip)
@@ -109,7 +98,7 @@ local function render(fn, clip)
     lg.translate(WORK / 2, WORK / 2)
     local ok, err = pcall(fn)
     lg.pop()
-    if not ok then print("  (piece failed: " .. tostring(err) .. ")") return nil end
+    if not ok then canvas:release(); error(err, 0) end
     local data = canvas:newImageData()
     canvas:release()
     local x0, y0, x1, y1 = WORK, WORK, -1, -1
@@ -135,6 +124,12 @@ local function render(fn, clip)
     return out, WORK / 2 - x0, WORK / 2 - y0
 end
 
+local function samePixels(a, b)
+    return a and b and a.ax == b.ax and a.ay == b.ay
+        and a.pixels:getWidth() == b.pixels:getWidth() and a.pixels:getHeight() == b.pixels:getHeight()
+        and a.pixels:getString() == b.pixels:getString()
+end
+
 -- The pieces of one kit, in sheet order: { name, pixels, ax, ay, bx, by }.
 local function pieces(kit, poseKit)
     local R = soldierRig.pieces
@@ -143,23 +138,43 @@ local function pieces(kit, poseKit)
         if pixels then list[#list + 1] = { name = name, pixels = pixels, ax = ax, ay = ay } end
     end
     -- a limb: hangs from its top joint, reaches `length` further down
-    local function addLimb(name, fn, clip, length)
+    local function addLimb(name, fn, clip, length, kneeBlend)
         local pixels, ax, ay = render(fn, clip)
-        if pixels then list[#list + 1] = { name = name, pixels = pixels, ax = ax, ay = ay, bx = ax, by = ay + length } end
+        if not pixels then return end
+        if kneeBlend then
+            -- Feather the shin over the thigh's round knee so the two pieces
+            -- can turn independently without exposing the edge of a crop.
+            pixels:mapPixel(function(_, y, r, g, b, a)
+                local t = math.max(0, math.min(1, (y - ay + 2) / kneeBlend))
+                return r * t, g * t, b * t, a * t
+            end)
+        end
+        list[#list + 1] = { name = name, pixels = pixels, ax = ax, ay = ay, bx = ax, by = ay + length }
     end
-    local hp = kit.parts.helmet
-    add("head", render(function() R.helmet(kit, hp.rx, hp.ry) end))
-    add("torso", render(function() R.list(kit, kit.torso); R.list(kit, kit.body) end))
-    add("torsoCrouch", render(function()
-        R.list(kit, kit.torso); R.list(kit, kit.crouchBody or kit.body); R.list(kit, kit.crouchGear)
-    end))
+    local function torso(name, state)
+        local pose = soldierPoses.get(state, poseKit)
+        if not pose then return end
+        pose = pose.flipY or pose
+        local posedKit = R.poseKit(kit, pose)
+        local pixels, ax, ay = render(function()
+            if pose.legs then R.back(posedKit, pose) end
+            R.torso(posedKit, pose)
+        end)
+        if pixels then
+            return { name = name, pixels = pixels, ax = ax, ay = ay, state = state,
+                mirrored = R.gearMirrored(kit, pose) }
+        end
+    end
+
+    add("head", render(function() R.head(kit) end))
+    local upright = torso("torso", "idle")
+    list[#list + 1] = upright
+    if kit.crouchBody or kit.crouchGear then
+        local crouch = torso("torsoCrouch", "pinCover")
+        if crouch and not samePixels(upright, crouch) then list[#list + 1] = crouch end
+    end
     local prone = soldierPoses.get("proneAim", poseKit)
-    if prone then
-        add("torsoProne", render(function()
-            R.list(kit, prone.back); R.list(kit, kit.legWear)
-            R.list(kit, kit.torso); R.list(kit, kit.proneBody or kit.body); R.list(kit, kit.proneGear)
-        end))
-    end
+    if prone and prone.legs then list[#list + 1] = torso("torsoProne", "proneAim") end
     local up, fore = armLengths(kit, poseKit)
     for _, side in ipairs({ "Left", "Right" }) do
         local s = side:lower()
@@ -176,18 +191,37 @@ local function pieces(kit, poseKit)
         end, nil, fore)
     end
     -- hands: fingers pointing down (along the forearm, away from the wrist)
-    add("handFist", render(function() R.hand(kit, 0, 0, math.pi / 2, { kind = "fist" }) end))
-    add("handOpen", render(function() R.hand(kit, 0, 0, math.pi / 2, { kind = "palm" }) end))
-    add("handGrip", render(function() R.hand(kit, 0, 0, math.pi / 2, { kind = "fist", thumb = "side" }) end))
-    if prone and kit.leg then
-        local thigh, shin = legLengths(poseKit)
-        local kneeR = kit.leg.kneeR or 7
+    add("handFist", render(function() soldierHands.draw(kit, "mitten", 0, 0, 0) end))
+    add("handOpen", render(function() soldierHands.draw(kit, "palmUp", 0, 0, 0, false, true) end))
+    add("handGrip", render(function() soldierHands.draw(kit, "knifeGrip", 0, 0, -90) end))
+    if prone and prone.legs and kit.leg then
+        local posedKit = R.poseKit(kit, prone)
+        local bootLegs = {}
+        local bootOffset = kit.leg.bootRy * 0.5
         for _, side in ipairs({ "Left", "Right" }) do
             local s = side:lower()
-            local leg = { hip = { 0, 0 }, knee = { 0, thigh }, foot = { 0, thigh + shin }, toe = "down" }
-            addLimb("thigh" .. side, function() R.leg(kit, leg, s) end, { -WORK / 2, thigh + kneeR * 0.5 }, thigh)
-            local lower = { hip = { 0, -thigh }, knee = { 0, 0 }, foot = { 0, shin }, toe = "down" }
-            addLimb("shin" .. side, function() R.leg(kit, lower, s) end, { -kneeR * 0.3, WORK / 2 }, shin)
+            local source = prone.legs[s]
+            if source then
+                local thigh = dist(source.hip, source.knee)
+                local shin = dist(source.knee, source.foot) - bootOffset
+                local leg = soldierKits.copy(source)
+                leg.hip, leg.knee, leg.foot = { 0, 0 }, { 0, thigh }, { 0, thigh + shin + bootOffset }
+                addLimb("thigh" .. side, function() R.leg(posedKit, leg, s, "thigh") end, nil, thigh)
+                leg.hip, leg.knee, leg.foot = { 0, -thigh }, { 0, 0 }, { 0, shin + bootOffset }
+                addLimb("shin" .. side, function() R.leg(posedKit, leg, s, "clothing") end,
+                    { -2, WORK / 2 }, shin, (leg.kneeR or kit.leg.kneeR) * 0.8)
+                local mode = source.toe or (s == "left" and -1 or "down")
+                local name = mode == "down" and "bootDown" or "bootSide"
+                leg.hip, leg.knee, leg.foot = { 0, -shin - thigh }, { 0, -shin }, { 0, bootOffset }
+                bootLegs[name] = leg
+            end
+        end
+        for _, name in ipairs({ "bootDown", "bootSide" }) do
+            local leg = soldierKits.copy(bootLegs[name] or bootLegs.bootDown or bootLegs.bootSide)
+            leg.toe, leg.toeSide = name == "bootDown" and "down" or 1, 1
+            local angle = leg.footAngle or kit.leg.footAngle or 58
+            add(name, render(function() R.leg(posedKit, leg, "right", "boot") end))
+            if name == "bootSide" then list[#list].angle = angle end
         end
     end
     local dead = soldierPoses.get("dead", poseKit)
@@ -207,6 +241,17 @@ end
 
 local function mkdir(path)
     os.execute('mkdir "' .. path:gsub("/", "\\") .. '" 2>nul')
+end
+
+-- Canvas RGB is premultiplied. PNGs get straight alpha so the cut-outs can be
+-- loaded as ordinary images without darkening their antialiased edges twice.
+local function savePNG(path, canvas)
+    local data = canvas:newImageData()
+    data:mapPixel(function(_, _, r, g, b, a)
+        if a > 0 and a < 1 then return math.min(1, r / a), math.min(1, g / a), math.min(1, b / a), a end
+        return r, g, b, a
+    end)
+    writeFile(path, data:encode("png"):getString())
 end
 
 function T.write(dir, kitName)
@@ -232,10 +277,14 @@ function T.write(dir, kitName)
         local w, h = p.pixels:getDimensions()
         local box = string.format("{ %d, %d, %d, %d, %g, %g", p.x, p.y, w, h, p.ax, p.ay)
         if p.by then box = box .. string.format(", %g, %g", p.bx, p.by) end
+        if p.state then box = box .. string.format(", state = %q, mirrored = %s", p.state, tostring(p.mirrored)) end
+        if p.angle then box = box .. string.format(", angle = %g", p.angle) end
         layout[#layout + 1] = "    " .. p.name .. " = " .. box .. " },"
         lg.setCanvas(sheet)
         lg.setColor(1, 1, 1, 1)
+        lg.setBlendMode("alpha", "premultiplied")
         lg.draw(lg.newImage(p.pixels), p.x, p.y)
+        lg.setBlendMode("alpha")
         lg.setColor(0.55, 0.55, 0.55, 1)
         lg.rectangle("line", p.x - 0.5, p.y - 0.5, w + 1, h + 1) -- just outside the box
         lg.print(p.name, p.x, p.y - LABEL)
@@ -263,8 +312,8 @@ function T.write(dir, kitName)
     lg.pop()
     local out = dir .. "/" .. kitName
     mkdir(out)
-    writeFile(out .. "/parts.png", sheet:newImageData():encode("png"):getString())
-    writeFile(out .. "/guides.png", guides:newImageData():encode("png"):getString())
+    savePNG(out .. "/parts.png", sheet)
+    savePNG(out .. "/guides.png", guides)
     writeFile(out .. "/parts.lua", table.concat({
         "-- Modular Soldiers parts sheet: kit " .. kitName .. ", " .. #list .. " pieces.",
         "-- Each piece: { x, y, width, height, pivot x, pivot y [, far joint x, far joint y] }:",
@@ -273,6 +322,7 @@ function T.write(dir, kitName)
         "-- to your painted parts.png; don't move the boxes.",
         "return {",
         "  kit = \"" .. kitName .. "\",",
+        "  separateBoots = true,",
         "  pieces = {",
         table.concat(layout, "\n"),
         "  },",
