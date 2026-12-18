@@ -1,0 +1,11 @@
+# A skin pack for Modular Soldiers (see script_skins.lua). Nothing to change here.
+[manifest]
+version = "0.1.0"
+priority = 25
+
+# the script is added to the end of the game's main.lua as it is
+[[patches]]
+[patches.copy]
+target = "main.lua"
+position = "append"
+sources = ["script_skins.lua"]

@@ -5,8 +5,8 @@
   "authors": ["you"],
   "description": "Mannequin Troopers, painted on a parts sheet, join a quarter of Classic's German waves. A starting point for your own unit.",
   "relationships": {
-    "requires": { "modularSoldiers": ">=0.5.0" },
-    "load_after": ["modularSoldiers"]
+    "requires": { "modular-soldiers": ">=0.8.0" },
+    "load_after": ["modular-soldiers"]
   },
   "load_priority": 25,
   "entry_patch": "qm.toml"

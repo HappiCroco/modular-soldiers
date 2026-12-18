@@ -1,5 +1,8 @@
 # Paint a unit
 
+New to this, or not a programmer? Start with [Make a skin (no programming)](skins-for-artists.md); this page
+is the full reference.
+
 Modular Soldiers builds every soldier from body parts and moves them into each pose: aiming, reloading,
 throwing, lying down, dying. So to make a unit look your way you don't draw every frame. You paint **up to 18 small
 pieces** on one sheet, and the mod puts them together in all of his poses.
@@ -113,8 +116,8 @@ modularSoldiers.newUnit({
   "authors": ["you"],
   "description": "What it adds.",
   "relationships": {
-    "requires": { "modularSoldiers": ">=0.5.0" },
-    "load_after": ["modularSoldiers"]
+    "requires": { "modular-soldiers": ">=0.8.0" },
+    "load_after": ["modular-soldiers"]
   },
   "entry_patch": "qm.toml"
 }

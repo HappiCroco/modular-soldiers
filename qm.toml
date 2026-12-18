@@ -1,6 +1,7 @@
-# modularSoldiers: soldiers drawn from parts (rig, hands, props, kits, poses).
-# For now a test hook: F2 in game swaps the supported soldier body sprites
-# for ones baked from the rig, and back. Needs happiTweaks (modLibrary) for the key.
+# Modular Soldiers (mod.json id modular-soldiers since 0.8.0: the registry lists lowercase ids;
+# the Lua global and the module names stay modularSoldiers): soldiers drawn from parts (rig,
+# hands, props, kits, poses). F2 in game swaps the supported soldier body sprites for ones
+# baked from the rig, and back (its own key hook, behind QuarterMaster's; no other mod needed).
 # Also adds the cloaked Brandenburg Infiltrators. Unit mods built on it bring
 # their own kits (soldierKits.copy, soldierPoses.addKit, modularSoldiers.addVariant):
 # sturmGrenadiers is the first. Since 0.5.0 a unit's body parts (head, torso, arms,
@@ -14,8 +15,14 @@
 # the same ones every copy carries; this file holds the split scripts and the
 # Brandenburg Infiltrators' patches, which only this mod has.
 [manifest]
-version = "0.7.2"
+version = "0.8.0"
 priority = 20
+
+[publish]
+repository = "HappiCroco/modular-soldiers"
+asset = "modular-soldiers.zip"
+summary = "Soldiers drawn from body parts: paint a unit's new look on one sheet, reskin the game's units or add your own."
+channel = "stable"
 
 [[patches]]
 [patches.module]

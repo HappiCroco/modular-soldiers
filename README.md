@@ -10,25 +10,32 @@ What it does in the game:
 - **F2** swaps the game's soldiers for the drawn-from-parts ones, and back.
 - New weapon art for the top and side views.
 - The **Brandenburg Infiltrator**: a German in a cloak who hides when no one is near.
-- Other mods use it for their units, for example Sturmgrenadiers, Stosstruppen and Italian Blackshirts.
+- Other mods draw their units with it, for example [German Side](https://github.com/HappiCroco/german-side)'s
+  American specialists and [Exclusion Zone](https://github.com/HappiCroco/exclusion-zone)'s stalkers.
 
-Needs **HappiCroco's Tweaks** (`happiTweaks`), which holds the shared helper library and the F2 key.
+Needs no other mod. Install it from QuarterMaster: Mods > Browse > Modular Soldiers.
 
 ## Make your own unit
 
-You don't draw every frame. A soldier is 16 pieces (head, torso upright / hunched / lying, upper arms, forearms,
-three hands, thighs, shins, and the body on the ground), and the mod puts them together in every pose he has.
+You don't draw every frame. A soldier is about 18 pieces (head, torso upright / hunched / lying, upper arms,
+forearms, three hands, thighs, shins, boots, and the body on the ground), and the mod puts them together in every
+pose he has.
+
+**Not a programmer? Start here: [Make a skin (no programming)](docs/skins-for-artists.md).** The templates, the
+examples and the guides are in `modular-soldiers-for-artists.zip` on the
+[releases page](https://github.com/HappiCroco/modular-soldiers/releases).
 
 | You want | What you do | Guide |
 |---|---|---|
+| A new look for units the game already has, no code | Paint parts sheets, drop them in a skin pack | [Make a skin (no programming)](docs/skins-for-artists.md) |
 | A new look for a unit the game already has | Paint the pieces on a parts sheet; one line of Lua | [Paint a unit](docs/painting-units.md#3b-a-reskin) |
 | A new unit, painted by hand | Paint the pieces on a parts sheet; a small mod puts him in battle | [Paint a unit](docs/painting-units.md#3a-a-new-unit) |
 | A new unit, built in code | Copy a kit, change colours and gear in Lua | [Build a unit in code](docs/code-units.md) |
 
 Then: [Put your unit in battle](docs/in-battle.md).
 
-Ready-made starting points are in [`examples/`](examples/): a painted unit that joins German waves in Classic, and
-a reskin of the US riflemen.
+Ready-made starting points are in [`examples/`](examples/): a skin pack, a painted unit that joins German waves
+in Classic, and a reskin of the US riflemen.
 
 ## In this repository
 
@@ -37,7 +44,7 @@ a reskin of the US riflemen.
 | `script_*.lua`, `qm.toml`, `mod.json` | The mod itself (what QuarterMaster loads) |
 | `templates/<kit>/` | Parts sheets to paint over, one per kit, plus `mannequin/` in greys for units painted from scratch |
 | `docs/` | The guides |
-| `examples/` | Two small example mods |
+| `examples/` | Three small example mods |
 | `tools/soldierViewer/` | The soldier viewer: our frames next to the game's, a pose editor, and the template maker |
 
 ## The soldier viewer
@@ -59,7 +66,8 @@ files, right-click a soldier to edit its pose.
 
 ## Status
 
-Work in progress, private for now. Version numbers follow `major.minor.patch`.
+Version numbers follow `major.minor.patch`. Unit mods can carry the drawing engine themselves (`tools/bundle.py`),
+so a player never needs this mod just to see a unit; installing it gives every unit mod the newest engine.
 
 ## Licence
 

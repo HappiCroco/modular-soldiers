@@ -1,13 +1,17 @@
 {
-  "id": "modularSoldiers",
+  "schema_version": 1,
+  "id": "modular-soldiers",
   "name": "Modular Soldiers",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "authors": [
     "HappiCroco"
   ],
-  "description": "Soldiers drawn from parts, with new weapon art (F2 switches them on and off), and the cloaked Brandenburg Infiltrators. The base for unit mods: new units drawn in code or by hand, and reskins of the game's own. Needs HappiCroco's Tweaks.",
+  "description": "Soldiers drawn from body parts, so anyone can give a unit a new look by painting about 18 small pieces on one sheet: reskin the game's own units or add new ones. F2 swaps the game's soldiers for the drawn-from-parts ones and back. Also adds new weapon art and the cloaked Brandenburg Infiltrators. Needs no other mod. Guides for artists and the parts sheets: on the homepage.",
+  "category": "Visuals",
+  "tags": ["units", "skins", "modding-tools", "art"],
+  "homepage": "https://github.com/HappiCroco/modular-soldiers",
+  "update_keys": ["GitHub:HappiCroco/modular-soldiers#modular-soldiers.zip"],
   "relationships": {
-    "requires": { "happiTweaks": ">=1.3.0" },
     "load_after": ["happiTweaks"]
   },
   "load_priority": 20,

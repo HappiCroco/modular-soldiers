@@ -104,15 +104,26 @@ local function drawNotice()
     lg.pop()
 end
 
+local function keyHandler(nextHandler)
+    return function(key, ...)
+        if key == M.KEY then M.set(not M.on) end
+        if nextHandler then return nextHandler(key, ...) end
+    end
+end
+
+-- The key goes behind QuarterMaster's input handler when it is in front (it calls the game's
+-- next one: a plain wrap of love.keypressed would loop under QM), as happiTweaks' wrapInput
+-- does; so the mod needs no other mod for its key.
 if modLibrary and modLibrary.wrapInput then
-    modLibrary.wrapInput("keypressed", function(nextHandler)
-        return function(key, ...)
-            if key == M.KEY then M.set(not M.on) end
-            if nextHandler then return nextHandler(key, ...) end
-        end
-    end)
+    modLibrary.wrapInput("keypressed", keyHandler)
 else
-    print("[modularSoldiers] happiTweaks (modLibrary) is not loaded: no F2 key")
+    local qm = rawget(_G, "QM")
+    local input = type(qm) == "table" and rawget(qm, "Input")
+    if type(input) == "table" and input.handleKeyPressed ~= nil and love.keypressed == input.handleKeyPressed then
+        input.origKeyPressed = keyHandler(input.origKeyPressed)
+    else
+        love.keypressed = keyHandler(love.keypressed)
+    end
 end
 
 -- love.draw is safe to wrap (only the input handlers loop under QM)

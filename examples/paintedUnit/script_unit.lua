@@ -10,9 +10,10 @@
 examplePaintedUnit = examplePaintedUnit or {}
 local U = examplePaintedUnit
 
-local MOD_ID = "examplePaintedUnit" -- this mod's id (mod.json)
-local UNIT = "mannequinTrooper"     -- the unit's own name
-local CHANCE = 25                   -- % of Classic waves that bring one
+local MOD_ID = "examplePaintedUnit"         -- this mod's id: exactly as "id" in mod.json
+local UNIT = "mannequinTrooper"             -- the unit's own name (one word, no spaces)
+local DISPLAY_NAME = "Mannequin Trooper"    -- the name players see on his tooltip
+local CHANCE = 25                           -- % of Classic waves that bring one
 
 function U.ready()
     return modularSoldiers ~= nil and modularSoldiers.newUnit ~= nil
@@ -23,7 +24,7 @@ if U.ready() then
         name = UNIT,
         base = "axis",                    -- starts from the Wehrmacht rifleman: his poses and any piece not painted
         tag = "axis",                     -- and is one underneath: his AI and sounds
-        displayName = "Mannequin Trooper",
+        displayName = DISPLAY_NAME,
         mod = MOD_ID, folder = "parts",   -- the painted sheet: parts/parts.png + parts/parts.lua
     })
 end
@@ -43,7 +44,7 @@ function U.joinWave(position)
     if player.mnb2SubGame == 8 then return end -- Trench mode runs its own war
     if randNbr(100) > CHANCE then return end
     spawnOne(position or (alliedFrontLine() + 1500))
-    anounceStuff("A Mannequin Trooper joins the wave")
+    anounceStuff("A " .. DISPLAY_NAME .. " joins the wave")
 end
 
 -- Console: examplePaintedUnit.spawn() during a battle.

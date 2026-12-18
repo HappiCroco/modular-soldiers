@@ -1,0 +1,13 @@
+{
+  "id": "my-skin-pack",
+  "name": "My Skin Pack",
+  "version": "0.1.0",
+  "authors": ["you"],
+  "description": "New looks for the game's soldiers, painted on Modular Soldiers parts sheets.",
+  "relationships": {
+    "requires": { "modular-soldiers": ">=0.8.0" },
+    "load_after": ["modular-soldiers"]
+  },
+  "load_priority": 25,
+  "entry_patch": "qm.toml"
+}

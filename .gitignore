@@ -5,3 +5,5 @@ log/
 *.zip
 dist/
 __pycache__/
+# our own working notes, not for the public repository
+HANDOFF_*.md

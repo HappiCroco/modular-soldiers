@@ -1,0 +1,10 @@
+Put one folder here for each unit you want to give a new look.
+
+1. From Modular Soldiers' "templates" folder, copy the folder of the unit you want to reskin into this
+   "skins" folder, for example templates/allied (the US riflemen). Keep its name.
+2. Paint its parts.png. Keep parts.lua next to it, unchanged.
+
+You can have several: skins/allied, skins/ss, skins/fj...
+
+The full guide: docs/skins-for-artists.md in Modular Soldiers
+(https://github.com/HappiCroco/modular-soldiers/blob/main/docs/skins-for-artists.md).
