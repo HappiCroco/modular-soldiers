@@ -3,11 +3,11 @@
 -- For each kit asked for, writes <dir>/<kit>/:
 --   parts.png   one box per body part, each drawn by the rig on its own: the
 --               head, the torso (upright / hunched / lying flat), each upper
---               arm and forearm, three hands (fist, open, gripping), each thigh
+--               arm and forearm, basic and pose-specific hands, each thigh
 --               and shin, both boot positions, and the body on the ground.
 --   guides.png  same size, transparent: the joints each piece hangs from (red)
 --               and, for limbs, the far joint it stretches to (red, joined by a
---               line); the blue arrow is the way he faces / the fingers point.
+--               line). Optional hands keep their pose and get only a cross.
 --   parts.lua   where each box is and where its joints are; script_paint.lua
 --               reads it to cut the sheet up. Ship it with the painted sheet.
 -- Every piece is seen from above with him facing down (+y), except "dead"
@@ -64,27 +64,41 @@ local function rotate(x, y, deg)
     return x * c - y * s, x * s + y * c
 end
 
--- Typical upper arm / forearm lengths for this kit, from its rifle poses.
+-- Upper arm / forearm lengths for this kit's sheet: the arm at its full length,
+-- the longest it shows in nearly every pose (ARM_SHARE of them: one or two odd
+-- poses may still reach a little further). Seen from above an arm only ever looks
+-- shorter than it is (raised or lowered toward you), so every pose then shortens
+-- the painted piece, the way the eye expects, rather than stretching it. (Until
+-- 2026-12-18 the average of the rifle poses: reloads and unjams pulled the
+-- painting out to twice its length.)
+local ARM_SHARE = 0.9
 local function armLengths(kit, poseKit)
-    local u, f, n = 0, 0, 0
-    for _, state in ipairs({ "idle", "aim", "fire" }) do
+    local ups, fores = {}, {}
+    for _, state in ipairs(soldierPoses.ORDER or { "idle", "aim", "fire" }) do
         local pose = soldierPoses.get(state, poseKit)
-        if pose and pose.helmet then
+        pose = pose and (pose.flipY or pose)
+        if pose and pose.helmet and not pose.dead then
             local h, angle = pose.helmet, pose.body and pose.body.angle or 0
             for _, side in ipairs({ "left", "right" }) do
                 local p = pose[side]
                 if p and p.elbow and p.hand and kit.shoulders and kit.shoulders[side] then
                     local sx, sy = rotate(kit.shoulders[side][1], kit.shoulders[side][2], angle)
                     local S = p.shoulder or { h[1] + sx, h[2] + sy }
-                    u, f, n = u + dist(S, p.elbow), f + dist(p.foreFrom or p.elbow, p.hand), n + 1
+                    ups[#ups + 1] = dist(S, p.elbow)
+                    fores[#fores + 1] = dist(p.foreFrom or p.elbow, p.hand)
                 end
             end
         end
     end
-    if n == 0 then return 16, 16 end
-    local function clamp(v) return math.max(10, math.min(26, v)) end
-    return clamp(u / n), clamp(f / n)
+    if #ups == 0 then return 16, 16 end
+    local function share(list)
+        table.sort(list)
+        return list[math.max(1, math.ceil(#list * ARM_SHARE))]
+    end
+    local function clamp(v) return math.max(10, math.min(40, v)) end
+    return clamp(share(ups)), clamp(share(fores))
 end
+T.armLengths = armLengths
 
 -- Draws fn() around the centre of a scratch canvas and crops it to what was
 -- drawn. Returns the pixels and the pivot inside them, or nil if empty.
@@ -124,12 +138,6 @@ local function render(fn, clip)
     return out, WORK / 2 - x0, WORK / 2 - y0
 end
 
-local function samePixels(a, b)
-    return a and b and a.ax == b.ax and a.ay == b.ay
-        and a.pixels:getWidth() == b.pixels:getWidth() and a.pixels:getHeight() == b.pixels:getHeight()
-        and a.pixels:getString() == b.pixels:getString()
-end
-
 -- The pieces of one kit, in sheet order: { name, pixels, ax, ay, bx, by }.
 local function pieces(kit, poseKit)
     local R = soldierRig.pieces
@@ -157,8 +165,17 @@ local function pieces(kit, poseKit)
         pose = pose.flipY or pose
         local posedKit = R.poseKit(kit, pose)
         local pixels, ax, ay = render(function()
-            if pose.legs then R.back(posedKit, pose) end
-            R.torso(posedKit, pose)
+            if name == "torsoCrouch" then
+                -- Join the belt to the shoulders with the sides of the jacket.
+                -- The rig's separate oval is only needed on older sheets.
+                local c = posedKit.colors
+                soldierRig.meshShape({ -11, -46, 11, -46, 13, -41, 14, -21,
+                    16, -10, 10, -6, -10, -6, -16, -10, -14, -21, -13, -41 },
+                    { fill = c.uniformShade, light = c.uniform, edge = c.outline, edgeW = posedKit.ow })
+            elseif pose.legs then
+                R.back(posedKit, pose)
+            end
+            R.torso(posedKit, pose, name == "torsoCrouch")
         end)
         if pixels then
             return { name = name, pixels = pixels, ax = ax, ay = ay, state = state,
@@ -169,10 +186,8 @@ local function pieces(kit, poseKit)
     add("head", render(function() R.head(kit) end))
     local upright = torso("torso", "idle")
     list[#list + 1] = upright
-    if kit.crouchBody or kit.crouchGear then
-        local crouch = torso("torsoCrouch", "pinCover")
-        if crouch and not samePixels(upright, crouch) then list[#list + 1] = crouch end
-    end
+    local crouch = torso("torsoCrouch", "pinCover")
+    if crouch then list[#list + 1] = crouch end
     local prone = soldierPoses.get("proneAim", poseKit)
     if prone and prone.legs then list[#list + 1] = torso("torsoProne", "proneAim") end
     local up, fore = armLengths(kit, poseKit)
@@ -230,6 +245,16 @@ local function pieces(kit, poseKit)
         local w, h = pixels:getDimensions()
         list[#list + 1] = { name = "dead", pixels = pixels, ax = w / 2, ay = h / 2 }
     end
+    -- Keep the same order across kits, including grips a kit may use later.
+    local maps = {}
+    for map in pairs(soldierRig.HAND_DETAIL) do maps[#maps + 1] = map end
+    table.sort(maps, function(a, b) return soldierRig.HAND_DETAIL[a] < soldierRig.HAND_DETAIL[b] end)
+    for _, map in ipairs(maps) do
+        local name = soldierRig.HAND_DETAIL[map]
+        add(name, render(function() assert(soldierHands.draw(kit, map, 0, 0, 0), name) end))
+        assert(list[#list].name == name, "empty hand box: " .. name)
+        list[#list].detail = true
+    end
     return list
 end
 
@@ -254,13 +279,18 @@ local function savePNG(path, canvas)
     writeFile(path, data:encode("png"):getString())
 end
 
-function T.write(dir, kitName)
+function T.write(dir, kitName, examples)
     local kit, poseKit = T.kit(kitName)
     if not kit then return false, "no kit " .. kitName end
     local list = pieces(kit, poseKit)
     -- flow the boxes into rows
     local x, y, rowH, W = GAP, GAP, 0, 0
+    local heading
     for _, p in ipairs(list) do
+        if p.detail and not heading then
+            heading = y + rowH + LABEL + GAP
+            x, y, rowH = GAP, heading + LABEL + GAP, 0
+        end
         local w, h = p.pixels:getDimensions()
         if x > GAP and x + w > MAX_W then x, y, rowH = GAP, y + rowH + LABEL + GAP, 0 end
         p.x, p.y = x, y + LABEL
@@ -273,11 +303,17 @@ function T.write(dir, kitName)
     local layout = {}
     lg.push("all")
     lg.setLineStyle("rough")
+    if heading then
+        lg.setCanvas(sheet)
+        lg.setColor(0.75, 0.75, 0.75, 1)
+        lg.print("Optional hands   /   Keep each pose as shown", GAP, heading)
+    end
     for _, p in ipairs(list) do
         local w, h = p.pixels:getDimensions()
         local box = string.format("{ %d, %d, %d, %d, %g, %g", p.x, p.y, w, h, p.ax, p.ay)
         if p.by then box = box .. string.format(", %g, %g", p.bx, p.by) end
         if p.state then box = box .. string.format(", state = %q, mirrored = %s", p.state, tostring(p.mirrored)) end
+        if p.name == "torsoCrouch" then box = box .. ", completeCrouch = true" end
         if p.angle then box = box .. string.format(", angle = %g", p.angle) end
         layout[#layout + 1] = "    " .. p.name .. " = " .. box .. " },"
         lg.setCanvas(sheet)
@@ -301,7 +337,7 @@ function T.write(dir, kitName)
             lg.setColor(1, 0.2, 0.2, 0.5)
             lg.line(ax, ay, bx, by)
             cross(bx, by)
-        elseif p.name ~= "dead" then
+        elseif p.name ~= "dead" and not p.detail then
             lg.setColor(0.2, 0.6, 1, 0.9)
             local tip = math.min(h - p.ay - 1, 14)
             lg.line(ax, ay + 3, ax, ay + tip)
@@ -314,7 +350,7 @@ function T.write(dir, kitName)
     mkdir(out)
     savePNG(out .. "/parts.png", sheet)
     savePNG(out .. "/guides.png", guides)
-    writeFile(out .. "/parts.lua", table.concat({
+    local source = table.concat({
         "-- Modular Soldiers parts sheet: kit " .. kitName .. ", " .. #list .. " pieces.",
         "-- Each piece: { x, y, width, height, pivot x, pivot y [, far joint x, far joint y] }:",
         "-- its box on parts.png and, inside the box, the joint it hangs from (and for limbs",
@@ -327,7 +363,14 @@ function T.write(dir, kitName)
         table.concat(layout, "\n"),
         "  },",
         "}",
-        "" }, "\n"))
+        "" }, "\n")
+    writeFile(out .. "/parts.lua", source)
+    local example = ({ allied = "reskin", mannequin = "paintedUnit" })[kitName]
+    if examples and example then
+        local folder = "examples/" .. example .. "/parts/"
+        savePNG(folder .. "parts.png", sheet)
+        writeFile(folder .. "parts.lua", source)
+    end
     return true, #list .. " pieces, " .. W .. "x" .. H
 end
 

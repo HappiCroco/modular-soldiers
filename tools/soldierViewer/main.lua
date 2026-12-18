@@ -23,6 +23,10 @@
 -- --sheet writes the whole grid to a PNG and quits (for checking without looking at a window).
 -- --export <dir> writes the selected poses as <kit>_<pose>.png and quits.
 -- =============================================================================
+function love.errorhandler(msg)
+    print(debug.traceback(tostring(msg), 2))
+    os.exit(1)
+end
 local GAME_DIR = os.getenv("MNB_GAME_DIR") or "D:/Games/Steam/steamapps/common/MudandBlood"
 local SPRITES = GAME_DIR .. "/sprites/"
 
@@ -121,6 +125,10 @@ local function shownPoses()
 end
 
 local baked = {}
+local function previewKit(name)
+    local skin = modularSoldiers.painted.reskins[name]
+    return skin and skin.kit or soldierKits[name]
+end
 local function loadRig()
     soldierRig, soldierKits, soldierPoses, soldierHands, soldierProps = nil, nil, nil, nil, nil
     soldierPoseEdits = nil
@@ -162,7 +170,7 @@ local function loadRig()
     baked = {}
     CELL = 64
     for _, kitName in ipairs(kitList()) do
-        local kit = soldierKits[kitName]
+        local kit = previewKit(kitName)
         baked[kitName] = {}
         if not kit then status = "no kit " .. kitName
         else
@@ -323,6 +331,17 @@ local function drawGrid(scroll)
                     end
                 end
                 love.graphics.pop()
+                if c == 2 and pose and not pose.dead and z >= 3 then
+                    local body = pose.flipY or pose
+                    local function label(side)
+                        local arm = body[side]
+                        local images = previewKit(kitName).images
+                        return soldierRig.handPiece(arm, images) or "rig"
+                    end
+                    love.graphics.setColor(1, 1, 1, 1)
+                    love.graphics.printf("R " .. label("right") .. "   L " .. label("left"),
+                        x0, y0 + 2, CELL * z, "center")
+                end
             end
         end
     end
@@ -356,6 +375,7 @@ function love.load(args)
         elseif a == "--poses" then opts.poses = args[i + 1]; i = i + 1
         elseif a == "--look" then extraLooks[#extraLooks + 1] = args[i + 1]; i = i + 1
         elseif a == "--template" then opts.template = args[i + 1]; i = i + 1
+        elseif a == "--examples" then opts.examples = true
         end
         i = i + 1
     end
@@ -375,7 +395,8 @@ function love.load(args)
         end
         local template = require("template")
         for name in kits:gmatch("[^,]+") do
-            local ok, msg = template.write(opts.template, name)
+            local ok, msg = template.write(opts.template, name, opts.examples)
+            assert(ok, msg)
             print((ok and "template " or "FAILED ") .. name .. ": " .. msg)
         end
         love.event.quit()
@@ -387,7 +408,7 @@ function love.load(args)
         for kitName, list in pairs(baked) do
             for name in pairs(list) do
                 local f = assert(io.open(opts.export .. "/" .. kitName .. "_" .. name .. ".png", "wb"))
-                f:write(soldierRig.bakePixels(soldierKits[kitName], soldierPoses.get(name, kitName)):encode("png"):getString())
+                f:write(soldierRig.bakePixels(previewKit(kitName), soldierPoses.get(name, kitName)):encode("png"):getString())
                 f:close()
             end
         end

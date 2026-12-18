@@ -157,9 +157,9 @@ function DRAW.shell(kit, p)
     local r = p.r or 3.2
     color(kit.colors.outline)
     lg.circle("fill", 0, 0, r + 1.4)
-    color("4d5a2e")
+    color("828450")
     lg.circle("fill", 0, 0, r)
-    color("7d8a55")
+    color("a2a46e")
     lg.circle("fill", -r * 0.3, -r * 0.3, r * 0.4)
 end
 
@@ -225,8 +225,8 @@ end
 -- pistol held up, barrel along -y (officer)
 function DRAW.pistol(kit, p)
     local len = p.len or 11
-    box(kit, 3.6, len, "364244", 0.8, 1.4)
-    color("798a86")
+    box(kit, 3.2, len, "37383a", 0.35, 1.35)
+    color("626567")
     lg.rectangle("fill", -1.2, -len / 2 + 1, 0.8, len - 2)
     color("171b1b")
     lg.rectangle("fill", -0.4, -len * 0.12, 1.7, 2.2)

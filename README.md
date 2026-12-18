@@ -19,7 +19,7 @@ Needs no other mod. Install it from QuarterMaster: Mods > Browse > Modular Soldi
 
 You don't draw every frame. A soldier is about 18 pieces (head, torso upright / hunched / lying, upper arms,
 forearms, three hands, thighs, shins, boots, and the body on the ground), and the mod puts them together in every
-pose he has.
+pose he has. Optional hand boxes let you paint a special grip or gesture for a pose.
 
 **Not a programmer? Start here: [Make a skin (no programming)](docs/skins-for-artists.md).** The templates, the
 examples and the guides are in `modular-soldiers-for-artists.zip` on the

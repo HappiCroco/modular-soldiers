@@ -4,8 +4,8 @@ New to this, or not a programmer? Start with [Make a skin (no programming)](skin
 is the full reference.
 
 Modular Soldiers builds every soldier from body parts and moves them into each pose: aiming, reloading,
-throwing, lying down, dying. So to make a unit look your way you don't draw every frame. You paint **up to 18 small
-pieces** on one sheet, and the mod puts them together in all of his poses.
+throwing, lying down, dying. Paint as little as one piece. Each sheet has up to 18 basic pieces and a group of
+optional hands. The mod puts them together in all of his poses.
 
 The same sheet works two ways:
 
@@ -21,7 +21,7 @@ Each folder in [`templates/`](../templates/) is one kit, drawn by the mod piece 
 - `parts.png`: the pieces, each in a thin grey box with its name above it.
 - `guides.png`: the same size, transparent. Red crosses are the joints each piece hangs from; limbs have a
   second cross where the next joint is. The blue arrow is the way he faces (for the head and torso) or the way
-  the fingers point (for hands).
+  the fingers point (for basic hands). Optional hands have a cross only. Keep the angle shown in the box.
 - `parts.lua`: where the boxes and joints are. Ship it next to your painted sheet; the mod cuts the sheet up
   with it.
 
@@ -37,11 +37,11 @@ shows soldiers at half size, so the boxes are twice the size he appears on scree
 |---|---|---|
 | `head` | Helmet, cap or bare head, from above | Centred on the red cross, turned with his head |
 | `torso` | Shoulders, back and the gear on it (pack, straps) | The red cross is where the head sits; turned with his body |
-| `torsoCrouch` | The same, with the kit's hunched gear | Included only when the torso art differs in cover. Falls back to `torso`, and the rig draws any shared cover gear |
+| `torsoCrouch` | Shoulders, full lower back and gear in cover | Paint the whole silhouette. An empty box falls back to `torso` or the rig |
 | `torsoProne` | The same, lying flat: back, belt, pouches | Used when he lies down or is pinned |
-| `upperArmLeft`, `upperArmRight` | Shoulder to elbow | Hangs from the shoulder (top cross) and is **stretched lengthwise** to reach the elbow (bottom cross) in each pose |
-| `forearmLeft`, `forearmRight` | Elbow to wrist, sleeve and cuff | Hangs from the elbow, stretched to reach the hand |
-| `handFist` | A closed fist | The red cross sits on the hand's spot; the fingers point on along the forearm |
+| `upperArmLeft`, `upperArmRight` | Shoulder to elbow | The middle stretches on a reach. Keep the shoulder and elbow on the crosses |
+| `forearmLeft`, `forearmRight` | Elbow to wrist, sleeve and cuff | The wrist follows the hand. A bent arm may hide part of the sleeve |
+| `handFist` | A closed fist | The pose turns the hand around the red cross |
 | `handOpen` | An open hand | Reaching, pointing, catching |
 | `handGrip` | A hand round a grip or handle | Pistol grips, magazines, reloading |
 | `thighLeft`, `thighRight` | Hip to knee (lying down) | Like the arms: hangs from the hip, stretched to the knee |
@@ -51,8 +51,13 @@ shows soldiers at half size, so the boxes are twice the size he appears on scree
 | `dead` | The body on the ground, seen from the front | Shown as it is, centred |
 
 Left and right mean **his** left and right. Facing down, his left is on your right. Paint only one side if you
-like: the other side borrows it mirrored. The left hand is the right hand mirrored.
+like. The other side borrows the limb mirrored. You can paint just the upper arm or just the forearm.
+The pose sets each hand's turn and mirror.
 When a prone grip shows only fingertips around the helmet, the rig draws those fingertips in the kit's colours.
+
+Since 0.8.5 the `torsoCrouch` box has `completeCrouch = true` in the layout. When you paint this box,
+the rig leaves transparent areas clear of its own lower back and shared gear. Older layouts still get
+the separate back and shared gear. Keep each PNG with its matching layout.
 
 Each boot box serves both feet. Keep the ankle on the red cross and the toe on the same side as in the
 template. The rig mirrors the boot when the pose calls for it and keeps the boot at its painted size.
@@ -62,8 +67,33 @@ Older sheets with boots painted into the shins still load with their original kn
 Leave out the rifle, his shadow and muzzle flashes: the game draws those. Radios, bazookas and the other things
 he holds are drawn by the mod.
 
-Because limbs are stretched to fit each pose, keep detail along them simple (a cuff at the end, a band across).
-Something painted at one end stays at that end.
+Paint a sleeve at full length. Keep a cuff in the last quarter near the hand. On a reach the two ends keep
+their length. When the arm points towards you, all three sections shorten. The pose can also change the width
+at the shoulder, elbow and wrist. Let the ends cover the crosses so they overlap when the elbow bends.
+
+### Optional hands
+
+Every sheet includes all 28 extra hands in the same order. Some poses only occur on other kits.
+Paint the hands as shown, even if a finger points up or sideways.
+The viewer at zoom 3 or higher lists the box for each hand above the middle picture. With a skin loaded it
+shows the box in use or `rig` if no painting is used.
+
+| Extra boxes | When you see them | Basic box used if empty |
+|---|---|---|
+| `handSide`, `handDiag`, `handWide`, `handStack`, `handFront` | Fists from different angles, at rest, aiming or fighting | `handFist` |
+| `handKnuckles`, `handBino`, `handBag`, `handRunFist` | Radio, binoculars, parry and running | `handFist` |
+| `handKnob`, `handBall`, `handEnd` | Cover and prone poses | `handFist` |
+| `handPalm`, `handSpread`, `handSwing`, `handPoint` | Reaching, swinging and pointing | `handOpen` |
+| `handRunOpen`, `handFree` | Running and a hand seen edge-on in cover or beside a pistol | `handOpen` |
+| `handStock`, `handHook`, `handPinch`, `handClamp` | Rifle stock, curled fingers, pinching and holding the helmet | `handGrip` |
+| `handReceiver`, `handClip`, `handGrab` | Steadying the rifle, lifting a clip and taking hold again | `handGrip` |
+| `handPistol`, `handOfficer`, `handSidearm` | Pistol holds | `handGrip` |
+
+An empty `handGrab` uses `handWide` first if you painted it. If the basic box is also blank, the mod tries
+`handFist`, then draws the pose's own hand.
+To keep all the rig's finger shapes, leave every hand blank. For the new boxes use Modular Soldiers 0.8.2
+or later. Keep an older painting with its own `parts.lua`. To switch sheets, move each piece onto the new
+crosses and ship the new pair together.
 
 ## Painting
 
@@ -116,7 +146,7 @@ modularSoldiers.newUnit({
   "authors": ["you"],
   "description": "What it adds.",
   "relationships": {
-    "requires": { "modular-soldiers": ">=0.8.0" },
+    "requires": { "modular-soldiers": ">=0.8.5" },
     "load_after": ["modular-soldiers"]
   },
   "entry_patch": "qm.toml"

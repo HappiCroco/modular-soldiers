@@ -5,7 +5,7 @@
   "authors": ["you"],
   "description": "The US riflemen with body parts from a painted parts sheet. A starting point for your own reskin.",
   "relationships": {
-    "requires": { "modular-soldiers": ">=0.8.0" },
+    "requires": { "modular-soldiers": ">=0.8.5" },
     "load_after": ["modular-soldiers"]
   },
   "load_priority": 25,

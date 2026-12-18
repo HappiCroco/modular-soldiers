@@ -1,8 +1,8 @@
 -- =========================================================
 -- MODULAR SOLDIERS: PAINTED PIECES
 -- A unit's body parts painted by hand on a parts sheet: the head, the torso
--- (upright, hunched, lying flat), the upper arms and forearms, three hands
--- (fist, open, gripping), thighs, shins, boots, and the body on the ground. The rig
+-- (upright, hunched, lying flat), the upper arms and forearms, basic and optional
+-- hands, thighs, shins, boots, and the body on the ground. The rig
 -- (script_rig.lua) puts the pictures together in every pose the unit has, so
 -- a handful of small pictures make the whole unit. Any piece left unpainted is
 -- drawn by the rig as usual.
@@ -29,6 +29,7 @@ M.painted = P
 local PIECES = { "head", "torso", "torsoCrouch", "torsoProne", "upperArmLeft", "upperArmRight",
     "forearmLeft", "forearmRight", "handFist", "handOpen", "handGrip", "thighLeft", "thighRight",
     "shinLeft", "shinRight", "bootDown", "bootSide", "dead" }
+for _, name in pairs(soldierRig.HAND_DETAIL) do PIECES[#PIECES + 1] = name end
 P.PIECES = PIECES
 
 -- A file from Mods/<modId>/<rel> as love FileData, or nil. The engine reads it
@@ -77,8 +78,14 @@ end
 
 local function makePiece(pixels, box, includesBoot)
     if blank(pixels) then return nil end
-    return { image = love.graphics.newImage(pixels), ax = box[5], ay = box[6], bx = box[7], by = box[8],
-        includesBoot = includesBoot, angle = box.angle, mirrored = box.mirrored, state = box.state }
+    local x, y = math.floor(box[5]), math.floor(box[6])
+    local pivot
+    if x >= 0 and y >= 0 and x < pixels:getWidth() and y < pixels:getHeight() then
+        pivot = { pixels:getPixel(x, y) }
+    end
+    return { image = love.graphics.newImage(pixels), pivot = pivot, ax = box[5], ay = box[6], bx = box[7], by = box[8],
+        includesBoot = includesBoot, angle = box.angle, mirrored = box.mirrored, state = box.state,
+        completeCrouch = box.completeCrouch == true }
 end
 
 -- Every painted piece in a folder, by name.

@@ -59,13 +59,22 @@ Inside you will find:
 The rules that matter:
 
 - **Everything is seen from above, with him facing down** (his face and hands toward the bottom of the box).
-  Only `dead` is different: the body on the ground, seen from the front.
+  The body in `dead` is seen from the front. Keep the optional hands turned as shown in their boxes.
 - **Keep each piece inside its box**, and the joints on the red crosses. Don't move or resize the boxes.
 - **Left and right are his**: facing down, his left is on your right. You may paint only one side; the other
   side borrows it, mirrored.
-- **Arms and legs stretch** to fit each pose, so keep their detail simple (a cuff at the end, a band across).
+- **Paint the whole back in `torsoCrouch`**, including the jacket under the pack and any gear you want.
+  With version 0.8.5 or later, you can change the shape without an oval showing through. Leave the whole
+  box blank to keep the usual back.
+- **Paint the whole sleeve** between the crosses. Keep the cuff close to the wrist. The middle stretches when
+  he reaches and the sleeve looks shorter when he bends his arm. You can paint just one half of an arm.
+- **Hands are optional.** Leave all hands blank to keep the game's style of fingers in each pose. For gloves,
+  start with `handFist`, `handOpen` and `handGrip`. The mod turns and flips them for you. Want a curled hand
+  for a reload? Paint `handHook` too. All 28 extra hands appear on every sheet, even if your kit only uses
+  some of them. You can paint them all now or leave boxes blank to borrow the basic hands.
+- **Keep the sheet and its own `parts.lua` together.** Old sheets still work. The extra hands need version 0.8.2 or later.
 - **Leave out the rifle, the shadow and muzzle flashes**: the game draws those.
-- **An empty box keeps the mod's own drawing** of that piece. You can start with just a new helmet.
+- **You can start with just a new helmet.** Leave the rest blank and the mod draws it for you.
 - Paint at the box size: the boxes are twice the size the soldier appears on screen.
 
 The full list of pieces, one by one, is in [Paint a unit](painting-units.md#2-the-pieces).

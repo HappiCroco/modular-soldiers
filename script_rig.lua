@@ -55,37 +55,39 @@ local function drawPiece(p, x, y, angle, sx, sy)
 end
 R.drawPiece = drawPiece
 
--- A limb piece hung from joint A, its far joint stretched (lengthwise only) to
--- reach B. A limb seen end-on still keeps 40% of its length.
+-- Legs can have cropped shins with the ankle outside the box.
 local function drawLimb(p, A, B, mirror)
     local dx, dy = B[1] - A[1], B[2] - A[2]
-    local len = math.sqrt(dx * dx + dy * dy)
     local natural = math.max(1, (p.by or p.ay) - p.ay)
-    drawPiece(p, A[1], A[2], math.atan2(dy, dx) - math.pi / 2, mirror and -1 or 1, math.max(len / natural, 0.4))
+    local scale = math.max(0.4, math.sqrt(dx * dx + dy * dy) / natural)
+    drawPiece(p, A[1], A[2], math.atan2(dy, dx) - math.pi / 2, mirror and -1 or 1, scale)
 end
 
--- Fit the forearm between its joints without stretching the cuff beyond the
--- hand. On a continuous sleeve, fade the join into the upper arm's elbow.
-local function drawProneForearm(p, from, hand, mirror, elbowScale, wristScale, joined)
+-- Keep the ends full size on a reach. On short arms reserve at least
+-- 40% of the span for the middle, with more space for cuff than elbow.
+-- Round ends outside the joints stay round even when the joints coincide.
+R.LIMB_CAP = 0.25
+local function drawSleeve(p, from, hand, mirror, elbowScale, wristScale, joined)
     local w, h = p.image:getDimensions()
     if not p.by or p.ay < 0 or p.by <= p.ay or p.by > h then return drawLimb(p, from, hand, mirror) end
     local dx, dy = hand[1] - from[1], hand[2] - from[2]
     local length = math.sqrt(dx * dx + dy * dy)
     local natural = p.by - p.ay
     local vertices = {}
-    local blendEnd = math.min(natural * 0.4, 5)
+    local cap = natural * R.LIMB_CAP
+    local inner = math.min(cap, length * 0.22)
+    local cuff = math.min(cap, length * 0.38)
+    local taperBy = (wristScale - elbowScale) * R.LIMB_CAP
     local function row(y, xScale, distance, alpha)
         vertices[#vertices + 1] = { -p.ax * xScale, distance, 0, y / h, 1, 1, 1, alpha }
         vertices[#vertices + 1] = { (w - p.ax) * xScale, distance, 1, y / h, 1, 1, 1, alpha }
     end
-    row(0, elbowScale, -p.ay * math.min(length / natural, 1), joined and 0 or 1)
+    row(0, elbowScale, -p.ay, joined and 0 or 1)
     row(p.ay, elbowScale, 0, joined and 0.25 or 1)
-    if joined then
-        local t = blendEnd / natural
-        row(p.ay + blendEnd, elbowScale + (wristScale - elbowScale) * t, length * t, 1)
-    end
+    row(p.ay + cap, elbowScale + taperBy, inner, 1)
+    row(p.by - cap, wristScale - taperBy, length - cuff, 1)
     row(p.by, wristScale, length, 1)
-    row(h, wristScale, length + (h - p.by) * math.min(length / natural, 1), 1)
+    row(h, wristScale, length + h - p.by, 1)
     local mesh = lg.newMesh(vertices, "strip", "stream")
     mesh:setTexture(p.image)
     lg.setColor(1, 1, 1, 1)
@@ -578,7 +580,7 @@ end
 -- Painted arm pieces: the forearm from the elbow (or foreFrom) to the hand,
 -- the upper arm from the shoulder to the elbow over it (under it for
 -- foreTop). part = "upper" / "fore" draws one of them. False when this side
--- has no painted pair, and the rig draws the arm.
+-- has no painted pieces, and the rig draws the arm.
 local function drawArmband(kit, p, q)
     local a, c = kit.arm, kit.colors
     local dx, dy = q[1] - p[1], q[2] - p[2]
@@ -607,41 +609,57 @@ local function drawArmband(kit, p, q)
     lg.setStencilTest()
 end
 
-local function paintedArm(kit, arm, part)
+local drawRigArm
+local function paintedArm(kit, arm, part, bodyAngle)
     local upper, mirrorU = sidePiece(kit, "upperArm", arm.side)
     local fore, mirrorF = sidePiece(kit, "forearm", arm.side)
-    if not (upper and fore) then return false end
+    if not (upper or fore) then return false end
+    local a, radii = kit.arm, arm.radii
+    local rs = radii and radii[1] or a.shoulderR
+    local re = radii and radii[2] or a.elbowR
+    local rw = radii and radii[3] or a.wristR
+    local function missing(half)
+        local split = setmetatable({ foreTop = true, upperTop = false, sleeveShape = false }, { __index = arm })
+        drawRigArm(kit, split, bodyAngle, half)
+    end
     local S, E, H = arm.shoulder, arm.elbow, arm.hand
     local F = arm.foreFrom or E
     local function drawUpper()
         if part == "fore" then return end
-        drawLimb(upper, S, E, mirrorU)
+        if not upper then return missing("upper") end
+        drawSleeve(upper, S, E, mirrorU, rs / a.shoulderR, re / a.elbowR)
         -- A pose-only armband (French prone poses) isn't baked into either
         -- upper arm on the sheet because it appears on different sides.
         if arm.band and not kit.arm.bandSide then
-            local rs = arm.radii and arm.radii[1] or kit.arm.shoulderR
-            local re = arm.radii and arm.radii[2] or kit.arm.elbowR
             drawArmband(kit, { S[1], S[2], rs }, { E[1], E[2], re })
         end
     end
-    local joined = arm.prone and not (arm.foreFrom or arm.upperTop or arm.foreTop) and part == nil
+    local joined = not (arm.foreFrom or arm.upperTop or arm.foreTop) and part == nil
     local function drawFore()
         if part == "upper" then return end
-        if arm.prone then
-            local a = kit.arm
-            local re = arm.foreR or (arm.radii and arm.radii[2]) or a.elbowR
-            local rw = (arm.radii and arm.radii[3]) or a.wristR
-            drawProneForearm(fore, F, H, mirrorF, re / a.elbowR, rw / a.wristR, joined)
-        else
-            drawLimb(fore, F, H, mirrorF)
+        if not fore then return missing("fore") end
+        local wrist = H
+        local grip = arm.grip or {}
+        local gap = grip.gap or (grip.map and soldierHands.gap(grip.map))
+        if gap and gap > 0 and not a.bare and fore.by then
+            local dx, dy = H[1] - F[1], H[2] - F[2]
+            local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+            -- The template's sleeve centre ends 12% short of the hand.
+            local back = math.min(0.8, (gap + rw + kit.ow - (fore.by - fore.ay) * 0.12) / len)
+            wrist = { H[1] - dx * back, H[2] - dy * back }
         end
+        drawSleeve(fore, F, wrist, mirrorF, (arm.foreR or re) / a.elbowR, rw / a.wristR, joined)
     end
-    if arm.foreTop or joined then drawUpper(); drawFore() else drawFore(); drawUpper() end
+    if arm.foreTop or (joined and fore) then drawUpper(); drawFore() else drawFore(); drawUpper() end
     return true
 end
 
 local function drawArm(kit, arm, bodyAngle, part)
-    if kit.images and paintedArm(kit, arm, part) then return end
+    if kit.images and paintedArm(kit, arm, part, bodyAngle) then return end
+    return drawRigArm(kit, arm, bodyAngle, part)
+end
+
+drawRigArm = function(kit, arm, bodyAngle, part)
     local a, c, ow = kit.arm, kit.colors, kit.ow
     if arm.sleeveShape and kit.name == "officer" then
         R.meshShape(arm.sleeveShape, { fill = c.uniformShade, light = c.uniformLight,
@@ -962,43 +980,85 @@ R.HAND_KIND = {
     knifeGrip = "handGrip", pinch = "handGrip", clamp = "handGrip", reloadReceiver = "handGrip",
     reloadMagazine = "handGrip", reloadGrab = "handGrip", hook = "handGrip",
 }
--- A painted hand: at the hand point, fingers pointing on along the forearm,
--- mirrored for his left hand. Falls back to the fist picture, then to the rig.
+-- Optional pictures are painted in the measured shape's local coordinates.
+-- The three base pictures already depict mitten, palmUp and knifeGrip.
+R.HAND_DETAIL = {
+    fistDiag = "handDiag", fistSide = "handSide", fistStack = "handStack",
+    fistWide = "handWide", fistFront = "handFront", fistEnd = "handEnd",
+    grip = "handStock", hook = "handHook", knuckles = "handKnuckles",
+    bag = "handBag", pinch = "handPinch", point = "handPoint", palm = "handPalm",
+    spread = "handSpread", spread3 = "handSwing", fistBino = "handBino",
+    knob = "handKnob", ball = "handBall", clamp = "handClamp",
+    reloadReceiver = "handReceiver", reloadMagazine = "handClip", reloadGrab = "handGrab",
+    pistolGrip = "handPistol", officerPistolGrip = "handOfficer", pistolFree = "handFree",
+    sidearmGrip = "handSidearm", jagerRunOpen = "handRunOpen", jagerRunFist = "handRunFist",
+}
+
+function R.handPiece(arm, images)
+    if not arm or not arm.hand then return end
+    local grip = arm.grip or {}
+    local map = grip.map
+    if grip.hidden or grip.kind == "none" or (map == "wrap" and grip.under) then return end
+    local detail = R.HAND_DETAIL[map]
+    if detail and (not images or images[detail]) then return detail end
+    -- Older rifle sheets painted this diagonal grip in handWide.
+    if map == "reloadGrab" and images and images.handWide then return "handWide" end
+    local base = R.HAND_KIND[map] or (grip.kind == "palm" and "handOpen") or "handFist"
+    if not images or images[base] then return base end
+    if images.handFist then return "handFist" end
+end
+
+-- A saved turn is relative to the original palm. Edge-on clip art has a
+-- different rest angle. Keep the editor's turn intact for both render paths.
+local function handDegrees(arm)
+    return (arm.handAngle or 0) + (arm.grip and arm.grip.restAngle or 0)
+end
+
 local function paintedHand(kit, arm)
-    local H = arm.hand
-    local map = arm.grip and arm.grip.map
-    -- This grip is drawn as fingertips peeking around the helmet. A whole
-    -- fist shows through the gap beside the rim and reads as an extra hand.
-    if map == "wrap" and arm.grip.under then return false end
-    local kind = R.HAND_KIND[map or ""] or ((arm.grip and arm.grip.kind == "palm") and "handOpen") or "handFist"
-    local p = piece(kit, kind) or piece(kit, "handFist")
-    if not p then return false end
-    local from = arm.mid or arm.foreFrom or arm.elbow
-    local angle = math.atan2(H[2] - from[2], H[1] - from[1]) - math.pi / 2
-    drawPiece(p, H[1], H[2], angle, arm.side == "left" and -1 or 1, 1)
-    return true
+    local name = R.handPiece(arm, kit.images)
+    if not name then return false end
+    local H, grip = arm.hand, arm.grip or {}
+    local angle, flip = math.rad(handDegrees(arm)), grip.flip
+    if grip.map then
+        -- The grip box is knifeGrip turned -90 degrees. Undo that turn
+        -- before mirroring. The pointing finger at zero degrees faces up.
+        if grip.map == "knifeGrip" then angle = angle + (flip and -1 or 1) * math.pi / 2 end
+        if (grip.map == "point" or grip.map == "officerPistolGrip" or grip.map == "sidearmGrip")
+            and name ~= R.HAND_DETAIL[grip.map] then angle = angle + math.pi end
+    else
+        local from = arm.mid or arm.foreFrom or arm.elbow
+        if not arm.handAngle then angle = math.atan2(H[2] - from[2], H[1] - from[1]) end
+        angle = angle - math.pi / 2
+        if flip == nil then flip = arm.side == "left" end
+    end
+    drawPiece(kit.images[name], H[1], H[2], angle, flip and -1 or 1, 1)
+    return kit.images[name]
 end
 
 local function drawArmHand(kit, arm)
     local H, last = arm.hand, arm.mid or arm.elbow
     if arm.grip and arm.grip.hidden then return end -- behind a prop
-    if kit.images and paintedHand(kit, arm) then return end
-    -- measured hand shape (script_hands.lua), placed as measured and turned by handAngle
-    if arm.grip and arm.grip.map and soldierHands then
-        if soldierHands.draw(kit, arm.grip.map, H[1], H[2], arm.handAngle or 0, arm.grip.flip, arm.grip.bare) then
-            -- grip.merge: a fist on a bare forearm with no edge between them
-            -- (skin bridged over the hand's back edge, inside the arm's sides)
-            if arm.grip.merge then
-                local P = arm.mid or arm.foreFrom or arm.elbow
-                local dx, dy = H[1] - P[1], H[2] - P[2]
-                local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
-                dx, dy = dx / d, dy / d
-                local r = kit.arm.wristR * 0.8
-                color(kit.colors.skin)
-                taper(H[1] - dx * 8, H[2] - dy * 8, r, H[1] - dx * 2.5, H[2] - dy * 2.5, r)
+    local painted = kit.images and paintedHand(kit, arm)
+    local grip = arm.grip
+    if painted or (grip and grip.map and soldierHands and
+        soldierHands.draw(kit, grip.map, H[1], H[2], handDegrees(arm), grip.flip, grip.bare)) then
+        if grip and grip.merge then
+            -- Keep gloves and transparent centres intact. Bridge the wrist
+            -- only for a painted hand whose centre matches the kit's skin.
+            if painted then
+                local rgb = painted.pivot
+                local r, g, b = R.hex(kit.colors.skin)
+                if not rgb or rgb[4] < 0.95 or math.abs(rgb[1]-r) + math.abs(rgb[2]-g) + math.abs(rgb[3]-b) > 0.12 then return end
             end
-            return
+            local P = arm.mid or arm.foreFrom or arm.elbow
+            local dx, dy = H[1] - P[1], H[2] - P[2]
+            local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+            dx, dy = dx / d, dy / d
+            local r = kit.arm.wristR * 0.8
+            color(kit.colors.skin)
+            taper(H[1] - dx * 8, H[2] - dy * 8, r, H[1] - dx * 2.5, H[2] - dy * 2.5, r)
         end
+        return
     end
     drawHand(kit, H[1], H[2], arm.handAngle and math.rad(arm.handAngle) or math.atan2(H[2] - last[2], H[1] - last[1]),
         arm.grip)
@@ -1760,7 +1820,7 @@ function R.draw(kit, pose)
                 if arm then
                     lg.push()
                     lg.translate(arm.hand[1], arm.hand[2])
-                    lg.rotate(math.rad(arm.handAngle or 0))
+                    lg.rotate(math.rad(handDegrees(arm)))
                     soldierProps.draw(kit, p)
                     lg.pop()
                 elseif not p.hand then
@@ -1788,7 +1848,10 @@ function R.draw(kit, pose)
             if pose.legs[side] then drawLeg(kit, pose.legs[side], side) end
         end
     end
-    if pose.back and (not paintedTorso or not pose.legs) then
+    -- Only a new, non-empty crouch painting owns the lower back and shared
+    -- gear. Old sheets and upright torso fallbacks still need the rig layers.
+    local completeCrouch = pose.gear and paintedTorso and paintedTorso.completeCrouch
+    if pose.back and not (paintedTorso and pose.legs or completeCrouch) then
         lg.push()
         lg.translate(h[1], h[2])
         lg.rotate(math.rad(bodyAngle))
@@ -1815,7 +1878,7 @@ function R.draw(kit, pose)
     if paintedTorso then
         local mirror = gearMirrored(kit, pose) ~= (paintedTorso.mirrored == true)
         drawPiece(paintedTorso, 0, 0, 0, mirror and -1 or 1)
-        drawCoverGear(kit, pose)
+        if not completeCrouch then drawCoverGear(kit, pose) end
     else
         drawTorso(kit, pose, true)
     end
@@ -1880,6 +1943,9 @@ end
 function R.bakePixels(kit, pose)
     local w, h = R.SIZE, R.SIZE
     if pose.size then w, h = pose.size[1], pose.size[2] end
+    -- The game's tight crops can cut through painted cuffs or fingertips.
+    -- The game anchors frames at their centre, so pad equally on both sides.
+    if kit.images and next(kit.images) and not pose.dead then w, h = w + 16, h + 16 end
     -- multisampled so shape edges blend like the game's soft-edged art
     -- (falls back to a plain canvas where MSAA isn't available)
     local ok, canvas = pcall(lg.newCanvas, w, h, { msaa = 8 })

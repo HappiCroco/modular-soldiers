@@ -5,5 +5,7 @@ log/
 *.zip
 dist/
 __pycache__/
+# preview pictures (rebuilt any time)
+tools/*/out/
 # our own working notes, not for the public repository
 HANDOFF_*.md

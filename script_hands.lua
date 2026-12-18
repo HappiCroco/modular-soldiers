@@ -31,10 +31,10 @@ soldierHands.shapes = {
         gap = 7,
         blobs = { { -0.5, 0.6, 8.6, 6.2, -8 }, { 2.5, -3.8, 3.4, 3.2 } },
         fingers = {
-            { -5, -2, -6, 1.6, 2.1 },
-            { -1, -1.2, -3, 5, 2.3 },
-            { 3, 0.8, 1.6, 4.6, 2.1 },
-            { 1.4, -3.6, 6.4, -1.6, 2.2 },
+            { -5.2, -2, -6.3, 1.6, 1.8 },
+            { -1.3, -1.2, -3.4, 4.8, 2.15 },
+            { 3, 0.8, 1.5, 4.4, 1.85 },
+            { 1.8, -3.6, 5.8, -1.6, 2.05 },
         },
     },
     -- idle left: a C seen from the side (10x crops of allied/axis/officer idle):
@@ -51,24 +51,24 @@ soldierHands.shapes = {
     fistStack = {
         blobs = { { 0, 0.5, 7.6, 7.8 } },
         fingers = {
-            { -3, -4.6, 1.6, -4, 2.1 },
-            { -4.4, -0.6, 1.6, 0, 2.3 },
-            { -3.4, 4, 0.6, 4, 2 },
-            { 4, 2, 4, 6, 1.9 },
+            { -3.6, -4.5, -0.2, -4.1, 2 },
+            { -5, -0.6, 0.5, 0, 2.25 },
+            { -3.8, 3.9, -1, 4.2, 1.9 },
+            { 3.8, 1.5, 3.3, 5.6, 2 },
         },
     },
     -- aim, back hand on the stock beside the helmet: mostly in shadow
     grip = {
         blobs = { { 2, 0, 6, 5.5, 30 } },
-        fingers = { { -1.4, -2.8, 2, 2, 1.8, true }, { 2.6, -3, 5, 0.6, 1.5, true } },
+        fingers = { { -1.6, -1.8, -1.4, 0.8, 1.55, true }, { -1.2, 1, 3.6, 3, 1.75 }, { 2, -3.3, 4.1, -3.3, 1.5, true } },
     },
     -- reload3 left: curled fingers reaching for a clip, an arch opening downwards
     hook = {
         skin = {
             { "digit", -2.6, 0.2, -0.4, -1, 2.8 },
             { "digit", -0.4, -1, 2.4, -0.4, 2.8 },
-            { "digit", -2.6, 0.6, -4.6, 6.4, 2.4 },
-            { "digit", 2.6, 0, 2.8, 3.6, 1.8 },
+            { "digit", -3, 0.4, -5.3, 6.4, 2.45 },
+            { "digit", 2.6, 0, 3.4, 4.1, 2.1 }, { "digit", -5.4, 0.6, -6.4, 2.4, 1.05 },
         },
     },
     -- jagerMove: the open hand hangs from the cuff, with a long finger and a
@@ -96,7 +96,7 @@ soldierHands.shapes = {
             { "poly", { -2, -6.2, 2, -6.2, 4, -4.2, 5.2, -0.5, 5.6, 3.4, 4, 5.4, -4, 5.4, -5.6, 3.4, -5.2, -0.5, -4, -4.2 },
                 smooth = true },
         },
-        notches = { { -1.8, 5.7, -1.6, 3.6 }, { 1.8, 5.7, 1.6, 3.6 } },
+        notches = { { -2, 5.8, -1.7, 4.5 }, { 2.1, 5.8, 1.9, 4.8 } },
     },
     -- Hammer grip: the wrist enters from +x and the handle runs along y.
     -- The thumb wraps from the far edge of the fist over the handle at +y.
@@ -122,52 +122,52 @@ soldierHands.shapes = {
     -- (parry; the other hand is the same shape flipped)
     bag = {
         skin = {
-            { "poly", { -3, -6, 3, -6, 5, -3, 6, 1, 5, 4.6, 2, 6.2, -3, 6.2, -5.6, 4, -6, 0, -5, -3 }, smooth = true },
+            { "poly", { -1.9, -5, 1.5, -5, 1.7, -3.2, 4.1, -2.8, 5.1, 0.4, 3, 1.5, 2.4, 4.4, -5.4, 4.5, -4.7, 0, -3.8, -2.2, -2, -3 }, smooth = true },
         },
-        notches = { { -2.4, 6.4, -2, 4.2 } },
+        notches = { { 3.5, 1.6, 3, 1.4 } },
     },
     -- pinch: thumb and fingers as two outlined bars, holding the edge of a
     -- paper or map (analyze/brief left hand)
     pinch = {
         skin = {
-            { "digit", -4, -4, 0, -2.5, 3 },
-            { "digit", -1, 0.5, 6, 2, 3.2 },
+            { "digit", -4, -3, -1, 0.8, 3.4 },
+            { "digit", -1, 0.8, 5.3, 1.6, 2.8 },
         },
     },
     -- point: a fist with the index finger out along -y (officer pointing and
     -- rallying, arm raised; angle 0 = finger up)
     point = {
         skin = {
-            { "poly", { -3.2, -2.5, 3.2, -2.5, 4, 1.5, 2.4, 4.2, -2.4, 4.2, -4, 1.5 }, smooth = true },
-            { "digit", 0.6, -2, 0.9, -9.5, 2.4 },
+            { "poly", { -3.1, -2.6, -1.2, -4.1, 2.5, -3, 3.2, 1.8, 2.5, 4.2, -2.2, 4.2, -3.3, 1.5 }, smooth = true },
+            { "poly", { 0.1, -1, 3, -1, 3.1, -6.6, 2.4, -10.5, 0.7, -12.1, -0.8, -10.8, -1.2, -7.5, 0.3, -5.6, 1, -4.1 } },
         },
-        notches = { { -1.2, 4.4, -1, 2.4 } },
+        notches = { { -1.4, -5.1, 0.4, -1.1 }, { 0.4, -1.1, 0.5, 0.4 } },
     },
     -- fistFront: fist seen from the front, fingers curled down in a row
     -- (attack2/3 left hand)
     fistFront = {
         blobs = { { 0, 0.5, 7, 6 } },
         fingers = {
-            { -3.6, -1, -3.6, 2.6, 2 },
-            { 0, -1.2, 0, 3, 2.2 },
-            { 3.6, -1, 3.6, 2.6, 2 },
+            { -4, -2, -4.5, 2, 2 }, { -5, -5.3, -1.6, -4.8, 2.1 },
+            { 0.1, -1.3, -0.8, 4, 2.3 },
+            { 4, -0.4, 3.5, 2.5, 1.8 },
         },
     },
     -- reload3 right: open hand, thumb up-left, fingers spread down-right
     palmUp = {
         skin = {
-            { "poly", { -3.5, -3.4, 2.5, -3.4, 4, -1.5, 5.5, 2, 5, 3.4, -5.4, 3.4, -5.4, -1 } },
-            { "digit", -3, -7.5, -2, -4, 2.8 },
-            { "digit", -4.2, 3, -4.2, 4.6, 1.8 },
+            { "poly", { -4.6, -8.5, -1.4, -8.6, -0.6, -4.3, 3.7, -4.7, 4.3, -1.8, 5.8, 1.4, 3, 3.5, -5.2, 4, -5.4, -1.7, -2.8, -2.6 } },
+            { "digit", -5.2, -7.2, -2.1, -5.6, 2.5 },
+            { "digit", -4.1, 2, -4.3, 3.4, 1.8 },
             { "digit", 1.6, 3, 2.4, 5.4, 1.8 },
-            { "digit", 6.2, 2.2, 6.8, 4.4, 1.6 },
+            { "digit", 4.2, 0, 7.2, 3.8, 2.1 },
         },
     },
     -- reload8 right: open hand, wrist up, thumb down the left, short fingers below
     palm = {
         skin = {
             { "poly", { -4.6, -3.8, 4.4, -3.8, 5.2, 2.4, -4.8, 2.4 } },
-            { "digit", -0.3, -8, -0.3, -4, 3.2 },
+            { "poly", { -1.8, -8.5, 2.5, -8.2, 1.3, -5.2, 0.9, -2.3, -1.8, -2.2 } },
             { "digit", -5.4, 2.4, -6.1, 6, 1.8 },
             { "digit", -1.4, 2.6, -1.4, 5.6, 1.6 },
         },
@@ -185,10 +185,10 @@ soldierHands.shapes = {
     -- The reaching hand, seen edge-on as it brings the magazine up.
     reloadMagazine = {
         skin = {
-            { "poly", { -2.2, -4.1, 0.8, -4.3, 2.4, -2.9, 4.6, -3.5, 5.6, -2.1,
-                4.4, -0.1, 2.5, 1.1, 1, 2.6, 0.3, 6.8, 0.1, 10.3, -1.3, 11.1,
-                -2.4, 9.7, -2.7, 6.9, -2.3, 3.1, -2.7, 0.3 } },
-            { "digit", -4.1, 6, -4.6, 8.1, 1.25 },
+            { "poly", { -2.1, -2.6, 0.6, -4, 3.2, -4.7, 4.8, -3.5, 5.2, -0.5, 4.3, 0.1,
+                2.4, -1.5, 0.6, 0.4, 0.4, 4.6, 0.1, 9.8, -1.4, 11,
+                -2.3, 9.6, -2.6, 6.8, -2.2, 2.5, -2.6, -0.4 } },
+            { "digit", -4.65, 4.9, -4.8, 9, 0.85 },
         },
     },
     -- Fingers cross the rifle in three broad diagonal strokes, with the
@@ -197,10 +197,10 @@ soldierHands.shapes = {
         blobs = { { 0, 0.5, 8.7, 7.6 } },
         core = 0.46,
         fingers = {
-            { -5.8, -2.9, -4, -0.4, 2.55 },
-            { -3.6, 2.2, 1.2, 5.45, 3.45 },
-            { -0.6, -1.4, 4.55, 1.65, 3.25 },
-            { 1.9, -5, 6.3, -2.45, 2.85 },
+            { -4.8, -2.4, -7, 0.9, 3.6 },
+            { -3.2, 3.3, 2.7, 6, 3.8 },
+            { 0.1, -0.8, 5.2, 2, 2.85 },
+            { 2.5, -5.1, 6.6, -2.9, 3.65 },
         },
     },
     -- Prone hands (9x crops of allied/axis proneAim and pinned):
@@ -208,8 +208,8 @@ soldierHands.shapes = {
     -- fist, the thumb a short upright strip on its left with a dark line between
     ball = {
         skin = {
-            { "poly", { -1.5, -5, 2.5, -4.6, 4.6, -2, 4.8, 2, 2.6, 4.8, -1.5, 5.2, -4, 3, -4.4, -2.2 }, smooth = true },
-            { "digit", -6.6, -3.2, -6.6, 1.4, 1.7 },
+            { "poly", { -4.2, -5.2, 1.4, -4.8, 4.2, -2.9, 4.1, 4.3, 2.1, 4.5, -3.8, 4.3, -4.4, 2.2 }, smooth = true },
+            { "digit", -7, -1.7, -7.5, 1.7, 1.45 },
         },
     },
     -- knob: pinned, a hand clamped on the helmet, only its round back showing
@@ -340,21 +340,16 @@ soldierHands.shapes = {
             { "digit", 2.5, 2, 6.5, 3.8, 1.6 },
         },
     },
-    -- reload8 left: a fist with thick fingers slanting down-right, the thumb on top
-    -- (re-measured: the game's fingers here are fat and fill most of the fist)
-    -- (no gap: the sleeve reaches this fist in the game too)
-    -- (the fingers were too big in reload1/8/9/10, unjam1/2; 10x crops of
-    -- ss_reload1 / reload8: the game's fist is ~17 px tall with its edge,
-    -- ours was ~20, and its fingers are thinner bars with dark gaps)
-    -- everything ~0.85 of the first pass, the fingers thinner still
+    -- Short outer fingers and a diagonal thumb on the first reload,
+    -- melee wind-up and jam clearing. The return grip uses reloadGrab.
     fistWide = {
         blobs = { { 0.4, 0.7, 7.6, 7.6 } },
         core = 0.46,
         fingers = {
             { -4.7, -3.4, -6.8, 0, 2.2 },
-            { 0, -1.3, 3, 1.7, 2.2 },
-            { -3, 2.2, 1.7, 6.3, 3.1 },
-            { 2.1, -5.1, 4.7, -2.1, 2.8 },
+            { -0.6, -1.8, 3.6, 1.3, 2.45 },
+            { -2.9, 2.6, -0.7, 4.5, 2.7 },
+            { 2.5, -5.2, 5.1, -3.1, 2.3 },
         },
     },
 }
@@ -367,6 +362,7 @@ soldierHands.shapes = {
 -- melee frames are black)
 local curName
 local function edgeKey(kit)
+    if curName == "reloadGrab" and kit.colors.handEdge then return "handEdge" end
     if kit.greyHands and kit.greyHands[curName] then return "greyHand" end
     return kit.colors.handOutline and "handOutline" or "outline"
 end

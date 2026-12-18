@@ -5,8 +5,12 @@
 -- cases: see CASES (one run per case); the last six use the real unit mods in ../mnb-qm-mods (their
 -- carried copies and their looks)
 -- Run tools/bundle.py first: the unit copies are engine/msEngine.lua.
+function love.errorhandler(msg)
+    print(debug.traceback(tostring(msg), 2))
+    os.exit(1)
+end
 local REPO = (love.filesystem.getSource():gsub("[/\\]+$", "")) .. "/../../"
-local CASES = { "home", "homeAndSame", "homeAndNewer", "unitFirstNewer", "unitOnly", "twoUnits", "stossAlone",
+local CASES = { "painted", "home", "homeAndSame", "homeAndNewer", "unitFirstNewer", "unitOnly", "twoUnits", "stossAlone",
     "stossWithHome", "sturmAlone", "italiansAlone", "allUnits", "allWithHome" }
 
 local function read(path)
@@ -54,6 +58,7 @@ end
 
 -- case -> setup, first require, expected winner, variant that must draw
 local SETUP = {
+    painted = { function() home(); allUnits() end, "msEngine/modularSoldiers", "modularSoldiers" },
     stossAlone = { function() realUnit("stossTrupp", "stossTrupp") end, "msEngine/stossTrupp", "stossTrupp", "stoss" },
     stossWithHome = { function() home(); realUnit("stossTrupp", "stossTrupp") end, "msEngine/modularSoldiers",
         "modularSoldiers", "stoss" },
@@ -73,6 +78,90 @@ local SETUP = {
     twoUnits = { function() unit("stossTrupp", "0.0.1"); unit("sturmGrenadiers") end, "msEngine/stossTrupp", "sturmGrenadiers" },
 }
 
+local function checkSheets()
+    local hook = { hand = { 0, 0 }, grip = { map = "hook" } }
+    local choose = soldierRig.handPiece
+    assert(choose(hook, { handHook = true, handGrip = true }) == "handHook")
+    assert(choose(hook, { handGrip = true, handFist = true }) == "handGrip")
+    assert(choose(hook, { handFist = true }) == "handFist" and not choose(hook, {}))
+    local closing = soldierPoses.get("reload8", "axis")
+    assert(choose(closing.left) == "handGrab")
+    assert(choose(closing.left, { handWide = true, handGrip = true }) == "handWide")
+    assert(choose(closing.left, { handGrip = true }) == "handGrip")
+    for i = 5, 7 do
+        local palm = soldierPoses.get("reload" .. i, "axis").right.grip
+        assert(palm.map == "palm" and palm.flip and not closing.right.grip.flip)
+    end
+    assert(not choose({ hand = {}, grip = { map = "wrap", under = true } }, { handFist = true }))
+    local function checkPistol(name, state)
+        local pose = assert(soldierPoses.get(state, name))
+        local body = pose.flipY or pose
+        for _, prop in ipairs(body.props) do
+            if prop[1] == "pistol" then
+                assert(prop.hand and body[prop.hand].hand, name .. " pistol has no wrist")
+                assert(math.abs(prop[2]) <= 2 and math.abs(prop[3] + prop.len / 2) < 1,
+                    name .. " slide misses grip")
+                return
+            end
+        end
+        error(name .. " missing pistol")
+    end
+    for _, name in ipairs({ "officer", "fj", "vg", "french", "crew" }) do checkPistol(name, "pistol") end
+    for _, state in ipairs({ "sidearmDraw", "sidearmRaise", "sidearmAim", "sidearmFire" }) do
+        checkPistol("sarge", state)
+    end
+    modLibrary = { readModFile = function(_, rel)
+        if rel:match("/parts%.%w+$") then return love.filesystem.newFileData(read(REPO .. rel), rel) end
+    end }
+    local frames = 0
+    for name in ("allied axis commando crew feld fj french frie infiltrator ita jager luft mannequin officer para sarge ss stoss sturm vg volks"):gmatch("%w+") do
+        local base = name == "mannequin" and "axis" or name
+        local kit = soldierKits.copy(assert(soldierKits[base], name))
+        local folder = "templates/" .. name
+        kit.images = modularSoldiers.painted.load("test", folder)
+        local layout = assert(loadstring(read(REPO .. folder .. "/parts.lua")))()
+        for key in pairs(layout.pieces) do assert(kit.images[key], name .. "/" .. key) end
+        local crouch = assert(kit.images.torsoCrouch, name)
+        assert(crouch.completeCrouch, name .. " missing cover layout flag")
+        if name == "axis" or name == "allied" then
+            local cover = soldierPoses.get("pinCover", base)
+            -- Put a marker in clear space, away from the painted silhouette.
+            local function visible(layer)
+                local marked = soldierKits.copy(cover)
+                marked[layer] = { { "lowerBack", 35, -54, 0 } }
+                local data = soldierRig.bakePixels(kit, marked)
+                local x = data:getWidth()/2 + cover.helmet[1] + 35
+                local y = data:getHeight()/2 + cover.helmet[2] - 54
+                local _, _, _, alpha = data:getPixel(math.floor(x), math.floor(y))
+                return alpha > 0.5
+            end
+            assert(not visible("back") and not visible("gear"), "extra layer behind complete " .. name)
+            crouch.completeCrouch = nil
+            assert(visible("back"), "missing legacy back " .. name)
+            if name == "allied" then assert(visible("gear"), "missing shared gear") end
+            crouch.completeCrouch = true
+            kit.images.torsoCrouch = nil
+            assert(visible("back"), "missing fallback back " .. name)
+            kit.images.torsoCrouch = crouch
+        end
+        for _, key in pairs(soldierRig.HAND_DETAIL) do assert(kit.images[key], name .. "/" .. key) end
+        for _, state in ipairs(soldierPoses.ORDER) do
+            local pose = soldierPoses.get(state, base)
+            if pose then
+                local body = pose.flipY or pose
+                for _, side in ipairs({ "left", "right" }) do
+                    local wanted = choose(body[side])
+                    assert(not wanted or kit.images[wanted], name .. "/" .. state .. "/" .. tostring(wanted))
+                end
+                soldierRig.bake(kit, pose):release()
+                frames = frames + 1
+            end
+        end
+        collectgarbage()
+    end
+    print("Painted frames: " .. frames)
+end
+
 local function run(case)
     local s = assert(SETUP[case], "unknown case " .. case)
     s[1]()
@@ -82,6 +171,7 @@ local function run(case)
     end
     assert(e.from == s[3], "expected the engine from " .. s[3] .. ", got " .. tostring(e.from))
     for _, path in ipairs(looks) do assert(loadstring(read(path), "@" .. path))() end
+    if case == "painted" then checkSheets() end
     local variants = { s[4] }
     for _, v in ipairs(s[5] or {}) do variants[#variants + 1] = v end
     for _, v in ipairs(variants) do

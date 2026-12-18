@@ -13,7 +13,7 @@ mannequin, the US kit); paint over them to make them yours. `skinPack` starts em
 `skins/` folder.
 
 To try one: drop its folder onto the QuarterMaster launcher window (or copy it into your mods folder), tick it in
-your profile next to Modular Soldiers (0.8.0 or later), and launch.
+your profile next to Modular Soldiers (0.8.5 or later for the new crouching torsos), and launch.
 
 When you rename one, change the folder name, the `id` in `mod.json` (small letters, numbers and dashes), and the
 same id in the Lua file (`MOD_ID`, or the second argument of `reskin`): Modular Soldiers finds your sheet through

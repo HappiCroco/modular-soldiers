@@ -78,7 +78,7 @@ P.reload8 = {
     armEdge = "outline",
     -- (sleeve: only for kits with rolled sleeves; the sarge's cloth covers
     -- the elbow and about half the forearm here)
-    left = { elbow = { -15, 14 }, hand = { 11.5, 21.5 }, tone = "uniformShade", grip = { map = "fistWide" }, sleeve = 1.12 },
+    left = { elbow = { -15, 14 }, hand = { 11.5, 21.5 }, tone = "uniformShade", grip = { map = "reloadGrab" }, sleeve = 1.12 },
     right = { elbow = { 21.5, -14 }, hand = { 18.3, 1.5 }, grip = { map = "palm" } },
     front = "left",
 }
@@ -92,11 +92,11 @@ P.reload8 = {
 -- Reload, frame by frame. The right hand stays up on the rifle (open), the left
 -- goes down for a clip and comes back. Reload frames edge the arms grey.
 local R_RIGHT_UP = { elbow = { 19, -11.5 }, hand = { 25, 3 }, grip = { map = "palmUp" } }
-local R_RIGHT_HIGH = { elbow = { 24, -16 }, hand = { 26, 3 }, grip = { map = "palm" } }
+local R_RIGHT_HIGH = { elbow = { 24, -16 }, hand = { 26, 3 }, grip = { map = "palm", flip = true } }
 
 P.reload1 = {
     helmet = { -7.3, -1.9, -36.6 }, body = { angle = -43.3 }, armEdge = "outline",
-    left = { elbow = { -22, 13 }, hand = { -15, 21 }, tone = "uniformShade", grip = { map = "fistWide" }, handAngle = -20 },
+    left = { elbow = { -22, 13 }, hand = { -15, 21 }, tone = "uniformShade", grip = { map = "fistWide" }, handAngle = 4 },
     right = R_RIGHT_UP,
 }
 -- Left arm in 4, 7: the upper arm is tucked under the torso and only the
@@ -127,21 +127,21 @@ P.reload5 = {
 P.reload6 = {
     helmet = { -1.3, -3.8, -33.4 }, body = { angle = -43.9 }, armEdge = "outline",
     left = { shoulder = { -18, 2 }, elbow = { -14, 17 }, hand = { -6, 36 }, tone = "uniformShade",
-        grip = { map = "palm" }, handAngle = 20 },
+        grip = { map = "reloadMagazine" }, handAngle = 12 },
     right = R_RIGHT_HIGH,
-    extra = { { "cuff", -4.5, 28.5, 20 } },
+    extra = { { "cuff", -9, 29, -20 } },
 }
 P.reload7 = {
     helmet = { -1.3, -3.8, -33.4 }, body = { angle = -43.9 }, armEdge = "outline",
     -- (the upper arm must show: a full sleeve from the shoulder
     -- at the bottom-left, bending at the elbow, the forearm out to the right)
     left = { shoulder = { -18, 2 }, elbow = { -10, 16 }, hand = { 16, 22 }, tone = "uniformShade", radii = { 6, 5, 3.5 },
-        grip = { map = "palm" }, handAngle = -40 },
+        grip = { map = "reloadMagazine", restAngle = 40 }, handAngle = -40 },
     right = R_RIGHT_HIGH,
 }
 P.reload9 = {
     helmet = { -0.3, -1.2, -35.7 }, body = { angle = -43.5 }, armEdge = "outline",
-    left = { elbow = { -16, 15 }, hand = { 10.3, 22.6 }, tone = "uniformShade", grip = { map = "fistWide" } },
+    left = { elbow = { -16, 15 }, hand = { 10.3, 22.6 }, tone = "uniformShade", grip = { map = "reloadGrab" } },
     right = { elbow = { 11, -34 }, hand = { 24, -13 }, grip = { map = "palmUp" }, handAngle = -20 },
     front = "left",
 }
@@ -151,19 +151,19 @@ P.reload10 = P.reload8
 P.unjam1 = {
     helmet = { -11, -17.8, -35.5 }, body = { angle = -42.7 }, armEdge = "outline",
     left = { elbow = { -27, 2 }, hand = { -20.5, 7 }, tone = "uniformShade", grip = { map = "fistWide" } },
-    right = { elbow = { 7, -15 }, hand = { -3, -4 }, grip = { map = "palm" }, handAngle = 40 },
+    right = { elbow = { 7, -15 }, hand = { -3, -4 }, grip = { map = "palm" }, handAngle = 21 },
 }
 P.unjam2 = {
     helmet = { -12.1, -16.6, -33.2 }, body = { angle = -43.3 }, armEdge = "outline",
     left = { elbow = { -27, 2 }, hand = { -19.5, 7 }, tone = "uniformShade", grip = { map = "fistWide" } },
-    right = { elbow = { 18, -30 }, hand = { 6, -8 }, grip = { map = "palm" }, handAngle = 50 },
+    right = { elbow = { 18, -30 }, hand = { 6, -8 }, grip = { map = "palm" }, handAngle = 25 },
 }
 
 -- Melee (attack1 = attack4: wind-up; attack2/3: the swing, body turned the other way).
 P.attack1 = {
     helmet = { -7.3, -1.9, -35.8 }, body = { angle = -43.3 }, armEdge = "outline",
-    -- fist with the fingers slanting down-right: the idle fist, mirrored
-    left = { elbow = { -22, 12 }, hand = { -16.5, 20.5 }, tone = "uniformShade", grip = { map = "fistDiag", flip = true, gap = 0, bare = true } },
+    -- The thumb sits beside three diagonal fingers, as on the first reload.
+    left = { elbow = { -22, 12 }, hand = { -16.5, 20.5 }, tone = "uniformShade", grip = { map = "fistWide", bare = true } },
     -- open hand traced off the sprite as it stands (wrist up, two fingers
     -- down), so no turn; the sleeve stops ~8 px above the hand point (at
     -- y 47, as in the game) so the skin wrist shows below it
@@ -189,7 +189,7 @@ P.parry = {
 -- Reading orders (analyze) and briefing over a map.
 P.analyze = {
     helmet = { -3.6, -14.4, -26 }, body = { angle = -16.5 },
-    left = { elbow = { -28, -8 }, hand = { -16, 2 }, grip = { map = "pinch" }, handAngle = 30 },
+    left = { elbow = { -28, -8 }, hand = { -16, 2 }, grip = { map = "pinch" }, handAngle = 4 },
     right = { elbow = { 20, -27 }, hand = { 27, -18.5 }, grip = { map = "mitten" } },
     props = { { "paper", -4, 4, -15, layer = "body" } }, -- under the helmet and the hand
 }
@@ -206,7 +206,7 @@ P.brief = {
 P.call = {
     scale = 1.12,
     helmet = { 8.8, -0.4, -6 }, body = { angle = -11.9 },
-    left = { elbow = { -19.6, 2.7 }, hand = { -7, 13.4 }, grip = { map = "mitten" } },
+    left = { elbow = { -19.6, 2.7 }, hand = { -7, 13.4 }, grip = { map = "fistDiag", gap = 0 }, handAngle = 25 },
     right = { elbow = { 29.5, -2.7 }, hand = { 35.2, 5.2 }, grip = { map = "knuckles" } },
     props = { { "handset", 2.7, 16, 0, layer = "top", kit = "allied" } },
 }
@@ -254,14 +254,14 @@ P.fragThrow2 = {
     size = { 66, 67 },
     helmet = { 7.1, 1.5, 6.3 }, body = { angle = 43.6 },
     -- wind-up: the left arm swung up and out with the grenade
-    left = { elbow = { -9, -28 }, hand = { -27, -27 }, grip = { map = "mitten" } },
+    left = { elbow = { -9, -28 }, hand = { -27, -27 }, grip = { map = "knuckles" }, handAngle = 85 },
     right = { elbow = { 21.6, 13 }, hand = { 26.1, 26.2 }, grip = { map = "mitten" } },
 }
 P.fragThrow3 = {
     size = { 63, 76 },
     helmet = { -6.5, -9.7, 0 }, body = { angle = -22.2 },
     left = { elbow = { -27, 5 }, hand = { -19.6, 29.2 }, grip = { map = "palm" } },
-    right = { elbow = { 17, -24 }, hand = { 24.8, -17.6 }, grip = { map = "mitten" } },
+    right = { elbow = { 17, -24 }, hand = { 24.8, -17.6 }, grip = { map = "mitten" }, handAngle = -65 },
     extra = { { "cuff", -20, 21.5, 0 } },
 }
 
@@ -284,7 +284,7 @@ P.flare6 = P.flare2
 P.flare3 = {
     helmet = { -4.3, -10, 0.4 }, body = { angle = -25.1 },
     left = { elbow = { -28, -3 }, hand = { -25, 20 }, grip = { hidden = true } },
-    right = { elbow = { 19, -25 }, hand = { 27.2, -22 }, grip = { map = "mitten" } },
+    right = { elbow = { 19, -25 }, hand = { 27.2, -22 }, grip = { map = "mitten" }, handAngle = -70 },
     props = { { "flareTube", -24, 31, 0, w = 8, len = 26, layer = "top" } },
 }
 P.flare5 = P.flare3
@@ -292,7 +292,7 @@ P.flare4 = {
     helmet = { -7.3, -9.7, -1.1 }, body = { angle = -25.3 },
     -- pistol held low, muzzle up toward the arm: fingers show under the grip
     left = { elbow = { -30, -3 }, hand = { -29, 15 }, grip = { map = "fistSide" }, handAngle = 90 },
-    right = { elbow = { 17, -25 }, hand = { 24.2, -22 }, grip = { map = "mitten" } },
+    right = { elbow = { 17, -25 }, hand = { 24.2, -22 }, grip = { map = "mitten" }, handAngle = -70 },
     props = { { "flarePistol", -29, 11, 0, len = 9, bore = true, layer = "top" } }, -- muzzle seen end-on
 }
 
@@ -304,25 +304,26 @@ P.mortar1 = {
     -- and holds the tube while it fires (3)
     -- (measured on 6x crops: the fingers curl over the top of the round, which
     -- sits under the hand)
-    left = { elbow = { -4, -25 }, hand = { -20, -26.5 }, grip = { map = "hook" } },
+    left = { elbow = { -4, -25 }, hand = { -19, -24 }, grip = { map = "hook" }, handAngle = 10 },
     right = M_RIGHT,
     props = { { "mortar", -23.5, -6, 0, base = 22 }, { "shell", -20.3, -19, 0, r = 4.2, layer = "top" } },
 }
 P.mortar2 = {
     helmet = { 2.8, 3.3, 25.7 }, body = { angle = 90 },
-    left = { elbow = { -12, -14 }, hand = { -22.5, -6.5 }, grip = { map = "hook" }, handAngle = -35 },
+    left = { elbow = { -12, -14 }, hand = { -25.5, -8.5 }, grip = { map = "hook" }, handAngle = 8 },
     right = M_RIGHT,
-    props = { { "mortar", -23.5, -6, 0, base = 22 }, { "shell", -25.3, -3.3, 0, r = 4.2 } },
+    props = { { "mortar", -23.5, -6, 0, base = 22 }, { "shell", -25.3, -3.3, 0, r = 4.2, layer = "top" } },
 }
 P.mortar3 = {
     helmet = { 2.4, 3.2, 26.4 }, body = { angle = 90 },
-    left = { elbow = { -10, -8 }, hand = { -24, 4 }, grip = { map = "pinch" }, handAngle = 80 },
+    left = { elbow = { -10, -8 }, hand = { -22.5, 9 }, grip = { map = "hook" }, handAngle = 0 },
     right = M_RIGHT,
-    props = { { "mortar", -24, -5, -28, rx = 9, ry = 5.5 }, { "shell", -22, 14.5, 0, r = 4.2, layer = "under" } },
+    props = { { "mortar", -23.5, -6, 0, base = 22, layer = "under" },
+        { "shell", -21.8, 16, 0, r = 3.1, layer = "top" } },
 }
 P.mortar4 = {
     helmet = { 2.4, 3.2, 26.4 }, body = { angle = 90 },
-    left = { elbow = { -15, -27 }, hand = { -25, -28 }, grip = { map = "hook" }, handAngle = 90 },
+    left = { elbow = { -15, -27 }, hand = { -25, -27 }, grip = { map = "hook" }, handAngle = 25 },
     right = M_RIGHT,
     props = { { "mortar", -23.5, -6, 0, base = 22 } },
 }
@@ -359,8 +360,8 @@ end
 -- left; the right arm hangs out to the side with the rifle.
 P["call@axis"] = {
     helmet = { 11.6, 0.5, -14 }, body = { angle = -15 }, gearFlip = true,
-    left = { elbow = { -13, 3 }, hand = { -4, 21 }, grip = { map = "pinch" }, handAngle = 60 },
-    right = { elbow = { 31, -4 }, hand = { 37.9, 5.9 }, grip = { map = "knuckles" } },
+    left = { elbow = { -13, 3 }, hand = { -2, 20 }, grip = { map = "fistDiag" }, handAngle = 15 },
+    right = { elbow = { 31, -4 }, hand = { 37.9, 5.9 }, grip = { map = "knuckles" }, handAngle = -20 },
     props = { { "wire", 0, 0, 0, layer = "under", pts = { -9, 10, -18, 3, -30, -7, -45, -21 } },
         { "radio", 0, 14.5, 45, w = 17, h = 10, layer = "mid" } },
 }
@@ -382,7 +383,7 @@ P["bazooka2@axis"] = {
 }
 P["bazooka3@axis"] = {
     helmet = { -11.7, -7.1, 1 }, body = { angle = -45 }, gearFlip = true,
-    left = { elbow = { -12, 14 }, hand = { -4.2, 28.3 }, grip = { map = "palm" } },
+    left = { elbow = { -12, 14 }, hand = { -4.2, 28.3 }, grip = { map = "palm" }, handAngle = -32 },
     right = { elbow = { 16, -21 }, hand = { 32.5, -15 }, grip = { map = "palmUp" }, handAngle = -60 },
 }
 P["bazooka@axis"] = { size = { 56, 72 }, flipY = P["bazooka1@axis"] }
@@ -429,13 +430,13 @@ P["pistol@officer"] = {
         { "tentRoll", 7, -22.1, 10 }, { "flapBlock", 0, 0, 0 }, { "flap", 0, 0, 0 },
         { "knobBrown", -18.7, -20.3, 0 }, { "knobSteel", -21.5, -17.1, 0 }, { "knobBrown", -25, -14.8, 0 },
     } },
-    props = { { "pistol", 13.4, -41.5, 0, len = 12, layer = "top" } },
+    props = { { "pistol", -1.6, -7.9, 0, hand = "left", len = 15.8, layer = "top" } },
 }
 -- pointing forward with the arm up
 P["point@officer"] = {
     size = { 63, 96 },
     helmet = { -0.2, 9.5 }, body = { angle = 145 },
-    left = { elbow = { 15, -10 }, hand = { 12.5, -32 }, grip = { map = "point" } },
+    left = { elbow = { 14, -10 }, hand = { 13.4, -32 }, grip = { map = "point" } },
     right = { elbow = { -17, 31 }, hand = { -23.9, 36.3 }, grip = { map = "mitten" }, handAngle = 60 },
 }
 -- rallying the men: fist up (1, 2), then pointing the way (3)
@@ -443,38 +444,38 @@ P["rally1@officer"] = {
     size = { 66, 66 },
     helmet = { 1.8, 0.3 }, body = { angle = -120 },
     right = { elbow = { -18, -14 }, hand = { -16.7, -25.4 }, grip = { map = "mitten" }, handAngle = UP },
-    left = { elbow = { 20, 17 }, hand = { 16, 4 }, grip = { map = "mitten" }, handAngle = 200 },
+    left = { elbow = { 20, 17 }, hand = { 16, 4 }, grip = { map = "grip" }, handAngle = 155 },
 }
 P["rally2@officer"] = {
     size = { 69, 75 },
     helmet = { 1.3, -4 }, body = { angle = -120 },
     right = { elbow = { -19, -17 }, hand = { -18.5, -29.9 }, grip = { map = "mitten" }, handAngle = UP },
-    left = { elbow = { 10, 22 }, hand = { 24, 20 }, grip = { map = "palm" }, handAngle = -90 },
+    left = { elbow = { 10, 22 }, hand = { 23, 18 }, grip = { map = "grip" }, handAngle = -88 },
 }
 P["rally3@officer"] = {
     size = { 68, 79 },
     helmet = { 3.4, 5.3 }, body = { angle = 180 },
     right = { elbow = { -19, 9 }, hand = { -27, 4.9 }, grip = { map = "mitten" }, handAngle = 120 },
-    left = { elbow = { 25, -5 }, hand = { 26, -27 }, grip = { map = "point" } },
+    left = { elbow = { 25, -5 }, hand = { 26, -25 }, grip = { map = "point" } },
 }
 -- hand to hand: grab and punch
 P["handtohand1@officer"] = {
     size = { 77, 66 },
     helmet = { -3, 0.2 }, body = { angle = -120 },
     right = { elbow = { -21, -12 }, hand = { -12, -23 }, grip = { map = "fistDiag" }, handAngle = UP },
-    left = { elbow = { 15, 15 }, hand = { 29, -7 }, grip = { map = "palmUp" }, handAngle = -110 },
+    left = { elbow = { 15, 15 }, hand = { 29, -7 }, grip = { map = "spread", flip = true }, handAngle = 180 },
 }
 P["handtohand2@officer"] = {
     size = { 85, 82 },
     helmet = { -12.6, 4.3 }, body = { angle = 165 },
     right = { elbow = { -26, 14 }, hand = { -29, 6 }, grip = { map = "fistDiag" }, handAngle = 120 },
-    left = { elbow = { 3, -12 }, hand = { -7, -27.5 }, grip = { map = "palmUp" }, handAngle = 160 },
+    left = { elbow = { 3, -12 }, hand = { -7, -27.5 }, grip = { map = "spread3", flip = true }, handAngle = 180 },
 }
 P["handtohand3@officer"] = {
     size = { 64, 76 },
     helmet = { -1.4, 1.9 }, body = { angle = 167 },
     right = { elbow = { -20, 12 }, hand = { -25, 3 }, grip = { map = "fistDiag" }, handAngle = 120 },
-    left = { elbow = { 20, -10 }, hand = { 8.3, -29 }, grip = { map = "palmUp" }, handAngle = 180 },
+    left = { elbow = { 20, -10 }, hand = { 8.3, -29 }, grip = { map = "spread3", flip = true }, handAngle = 180 },
 }
 -- the officer's Panzerfaust frames are the Wehrmacht's, drawn upside down
 P["faust1@officer"] = { size = { 66, 79 }, flipY = P["bazooka1@axis"] }
@@ -691,7 +692,7 @@ P["pinCover@axis"] = {
     -- (the sleeve stops at the helmet's edge so the helmet still shows; the
     -- hand lies on it)
     left = { elbow = { -31, 17 }, hand = { -5, 25 }, grip = { map = "clamp", gap = 6 } },
-    right = { elbow = { 15, 15 }, hand = { 25, 13 }, grip = { map = "spread" }, handAngle = -105 },
+    right = { elbow = { 15, 15 }, hand = { 27, 13 }, grip = { map = "pistolFree", flip = true }, handAngle = 5 },
 }
 
 -- Not rebuilt yet: attack (bigger lunge with the rifle).
@@ -989,7 +990,7 @@ P["sidearmAim@sarge"].left.grip = { map = "sidearmGrip", merge = true }
 -- Keep the muzzle in place and extend the rear of the slide over the thumb
 -- so the grip stays seated through the whole sequence.
 P["sidearmAim@sarge"].props = {
-    { "pistol", -0.2, -8.4, 0, hand = "left", len = 15.8, layer = "top" },
+    { "pistol", -1.2, -7.5, 0, hand = "left", len = 15.8, layer = "top" },
 }
 P["sidearmAim@sarge"].right.grip = { map = "fistEnd", merge = true }
 P["sidearmAim@sarge"].right.handAngle = 150
@@ -1112,7 +1113,7 @@ P["pistol@vg"] = clone(P["pistol@officer"])
 P["pistol@vg"].size = { 58, 92 }
 P["pistol@vg"].left.hand = { 14, -29.2 }
 P["pistol@vg"].right.hand = { -24.5, 38.3 }
-P["pistol@vg"].props[1][2], P["pistol@vg"].props[1][3] = 12, -39
+P["pistol@vg"].props[1][2] = -2
 for _, name in ipairs({ "point", "rally1", "rally2", "rally3" }) do
     P[name .. "@vg"] = clone(P[name .. "@officer"])
 end
@@ -1463,6 +1464,13 @@ local function faceDown(pose)
     end
     if pose.heldWeapon then pose.heldWeapon.angle = halfTurn(pose.heldWeapon.angle) end
 end
+
+-- These kits share the original upward stance but the pistol sits at
+-- different distances from the centre line. Keep the slide on the palm.
+P["pistol@officer"].left.hand = { 11.1, -31.5 }
+P["pistol@fj"].left.hand = { 11.1, -31.5 }
+P["pistol@crew"].flipY.left.hand = { 12.8, -31.5 }
+P["pistol@french"].flipY.left.hand = { 12.1, -31.5 }
 
 for _, name in ipairs({ "sidearmDraw", "sidearmRaise", "sidearmAim", "sidearmFire" }) do
     faceDown(P[name .. "@sarge"])
