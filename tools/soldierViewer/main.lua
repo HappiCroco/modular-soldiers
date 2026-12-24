@@ -109,8 +109,8 @@ local RIG_FILES = { "script_rig.lua", "script_hands.lua", "script_props.lua", "s
 -- Unit mods' kits, added on top when their files are found. Paths from the
 -- repo root; a unit mod of your own can be added here, or given with
 -- --look path/to/script_look.lua (repeatable).
-local UNIT_LOOKS = { "../mnb-qm-mods/sturmGrenadiers/script_look.lua", "../mnb-qm-mods/italianBlackshirts/script_look.lua",
-    "../mnb-qm-mods/stossTrupp/script_look.lua" }
+local UNIT_LOOKS = { "../../workspace/axis-units/sturmGrenadiers/script_look.lua",
+    "../../workspace/axis-units/italianBlackshirts/script_look.lua", "../../workspace/axis-units/stossTrupp/script_look.lua" }
 local extraLooks = {}
 
 local editor = require("editor")

@@ -9,13 +9,13 @@
 -- The kit (default axis) is reskinned with the template's parts.png plus optional marks on the
 -- limbs (a dark red 3 px cuff at each far joint; on the upper arms a white patch a third of the
 -- way down and a thin black band at the shoulder), so stretching shows. Row 1: the game's sprite
--- (from MNB_VANILLA_DIR or ../../../vanilla-src next to the repo); row 2: the painted frame.
+-- (from MNB_VANILLA_DIR or ../../../game-versions/current from the repo); row 2: the painted frame.
 -- <engine.lua>: an engine file (engine/msEngine.lua, or a unit mod's qm/msEngine.lua for an older one).
 -- join: one strip above the other (before / after).
 function love.errorhandler(msg) io.write("ERROR " .. tostring(msg) .. "\n" .. debug.traceback("", 2) .. "\n"); io.flush(); os.exit(1) end
 
 local HERE = (love.filesystem.getSource():gsub("\\", "/"):gsub("/+$", ""))
-local VANILLA = os.getenv("MNB_VANILLA_DIR") or (HERE .. "/../../../../vanilla-src")
+local VANILLA = os.getenv("MNB_VANILLA_DIR") or (HERE .. "/../../../../../game-versions/current")
 local POSES = { "idle", "aim", "unjam1", "unjam2", "reload2", "reload3", "reload8", "mortar4" }
 local Z = 3 -- zoom of the engine frames (they are twice the game's size)
 local KIT = "axis"

@@ -2,7 +2,7 @@
 -- package.preload before main.lua runs), then requires the way the mods' main.lua appends do, and
 -- checks that every copy hands out the same working engine.
 --   lovec tests/engineTest <case>
--- cases: see CASES (one run per case); the last six use the real unit mods in ../mnb-qm-mods (their
+-- cases: see CASES (one run per case); the last six use the real unit mods in ../../workspace (their
 -- carried copies and their looks)
 -- Run tools/bundle.py first: the unit copies are engine/msEngine.lua.
 function love.errorhandler(msg)
@@ -39,9 +39,9 @@ local function unit(id, version)
     preload("msEngine/" .. id, text, "@msEngine.lua(" .. id .. ")")
 end
 
--- a real unit mod next to this repo (../mnb-qm-mods/<folder>): its carried engine copy, plus its look
+-- a real unit mod (../../workspace/<folder>): its carried engine copy, plus its look
 -- file run after the engines are required (as its main.lua append does)
-local UNIT_MODS = "../mnb-qm-mods/"
+local UNIT_MODS = "../../workspace/"
 local looks = {}
 local function realUnit(folder, id, noLook)
     preload("msEngine/" .. id, read(REPO .. UNIT_MODS .. folder .. "/qm/msEngine.lua"), "@" .. folder .. "/qm/msEngine.lua")
@@ -50,21 +50,21 @@ end
 
 -- every unit mod that carries the engine, without the Modular Soldiers mod
 local function allUnits()
-    realUnit("stossTrupp", "stossTrupp")
-    realUnit("sturmGrenadiers", "sturmGrenadiers")
-    realUnit("italianBlackshirts", "italianBlackshirts")
+    realUnit("axis-units/stossTrupp", "stossTrupp")
+    realUnit("axis-units/sturmGrenadiers", "sturmGrenadiers")
+    realUnit("axis-units/italianBlackshirts", "italianBlackshirts")
     realUnit("sargeSidearm", "sargeSidearm", true)
 end
 
 -- case -> setup, first require, expected winner, variant that must draw
 local SETUP = {
     painted = { function() home(); allUnits() end, "msEngine/modularSoldiers", "modularSoldiers" },
-    stossAlone = { function() realUnit("stossTrupp", "stossTrupp") end, "msEngine/stossTrupp", "stossTrupp", "stoss" },
-    stossWithHome = { function() home(); realUnit("stossTrupp", "stossTrupp") end, "msEngine/modularSoldiers",
+    stossAlone = { function() realUnit("axis-units/stossTrupp", "stossTrupp") end, "msEngine/stossTrupp", "stossTrupp", "stoss" },
+    stossWithHome = { function() home(); realUnit("axis-units/stossTrupp", "stossTrupp") end, "msEngine/modularSoldiers",
         "modularSoldiers", "stoss" },
-    sturmAlone = { function() realUnit("sturmGrenadiers", "sturmGrenadiers") end, "msEngine/sturmGrenadiers",
+    sturmAlone = { function() realUnit("axis-units/sturmGrenadiers", "sturmGrenadiers") end, "msEngine/sturmGrenadiers",
         "sturmGrenadiers", "sturm" },
-    italiansAlone = { function() realUnit("italianBlackshirts", "italianBlackshirts") end,
+    italiansAlone = { function() realUnit("axis-units/italianBlackshirts", "italianBlackshirts") end,
         "msEngine/italianBlackshirts", "italianBlackshirts", "ita" },
     -- the copies are all the same version: whichever is required first wins the tie
     allUnits = { allUnits, "msEngine/sargeSidearm", "sargeSidearm", "sturm", { "stoss", "ita" } },
