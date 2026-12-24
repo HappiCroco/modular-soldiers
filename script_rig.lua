@@ -1943,9 +1943,10 @@ end
 function R.bakePixels(kit, pose)
     local w, h = R.SIZE, R.SIZE
     if pose.size then w, h = pose.size[1], pose.size[2] end
-    -- The game's tight crops can cut through painted cuffs or fingertips.
+    -- The game's tight crops can cut through raised arms, knees and fingertips
+    -- (up to 7 pixels past the frame; tests/engineTest edges checks them all).
     -- The game anchors frames at their centre, so pad equally on both sides.
-    if kit.images and next(kit.images) and not pose.dead then w, h = w + 16, h + 16 end
+    if not pose.dead then w, h = w + 16, h + 16 end
     -- multisampled so shape edges blend like the game's soft-edged art
     -- (falls back to a plain canvas where MSAA isn't available)
     local ok, canvas = pcall(lg.newCanvas, w, h, { msaa = 8 })

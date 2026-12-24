@@ -2,15 +2,15 @@
 -- package.preload before main.lua runs), then requires the way the mods' main.lua appends do, and
 -- checks that every copy hands out the same working engine.
 --   lovec tests/engineTest <case>
--- cases: see CASES (one run per case); the last six use the real unit mods in ../../workspace (their
--- carried copies and their looks)
+-- cases: see CASES (one run per case); "edges" checks that no frame cuts a soldier off; the last six
+-- use the real unit mods in ../../workspace (their carried copies and their looks)
 -- Run tools/bundle.py first: the unit copies are engine/msEngine.lua.
 function love.errorhandler(msg)
     print(debug.traceback(tostring(msg), 2))
     os.exit(1)
 end
 local REPO = (love.filesystem.getSource():gsub("[/\\]+$", "")) .. "/../../"
-local CASES = { "painted", "home", "homeAndSame", "homeAndNewer", "unitFirstNewer", "unitOnly", "twoUnits", "stossAlone",
+local CASES = { "painted", "edges", "home", "homeAndSame", "homeAndNewer", "unitFirstNewer", "unitOnly", "twoUnits", "stossAlone",
     "stossWithHome", "sturmAlone", "italiansAlone", "allUnits", "allWithHome" }
 
 local function read(path)
@@ -71,6 +71,7 @@ local SETUP = {
     allWithHome = { function() home(); allUnits() end, "msEngine/stossTrupp", "modularSoldiers", "stoss",
         { "sturm", "ita" } },
     home = { function() home() end, "msEngine/modularSoldiers", "modularSoldiers" },
+    edges = { function() home() end, "msEngine/modularSoldiers", "modularSoldiers" },
     homeAndSame = { function() home(); unit("stossTrupp") end, "msEngine/modularSoldiers", "modularSoldiers" },
     homeAndNewer = { function() home(); unit("stossTrupp", "9.0.0") end, "msEngine/modularSoldiers", "stossTrupp" },
     unitFirstNewer = { function() home(); unit("stossTrupp", "9.0.0") end, "msEngine/stossTrupp", "stossTrupp" },
@@ -162,6 +163,46 @@ local function checkSheets()
     print("Painted frames: " .. frames)
 end
 
+-- No pose may have solid pixels on its canvas edge: there the frame cuts the soldier off.
+-- Every kit as the rig draws it, and again with its template sheet's painted pieces.
+-- (not the dead bodies: they lie in the game's own frame)
+local function checkEdges()
+    modLibrary = { readModFile = function(_, rel)
+        if rel:match("/parts%.%w+$") then return love.filesystem.newFileData(read(REPO .. rel), rel) end
+    end }
+    local frames, cut = 0, {}
+    local function check(kit, label, name)
+        for _, state in ipairs(soldierPoses.ORDER) do
+            local pose = soldierPoses.get(state, name)
+            if pose and not pose.dead then
+                local pixels = soldierRig.bakePixels(kit, pose)
+                local w, h = pixels:getDimensions()
+                local solid = false
+                local function look(x, y)
+                    local _, _, _, alpha = pixels:getPixel(x, y)
+                    solid = solid or alpha > 0.5
+                end
+                for x = 0, w - 1 do look(x, 0); look(x, h - 1) end
+                for y = 0, h - 1 do look(0, y); look(w - 1, y) end
+                pixels:release()
+                if solid then cut[#cut + 1] = label .. "/" .. state end
+                frames = frames + 1
+            end
+        end
+        collectgarbage()
+    end
+    for _, name in ipairs({ "allied", "axis", "commando", "crew", "feld", "fj", "french", "frie", "infiltrator",
+        "jager", "luft", "officer", "para", "sarge", "ss", "vg", "volks" }) do
+        local kit = assert(soldierKits[name], name)
+        check(kit, name, name)
+        kit = soldierKits.copy(kit)
+        kit.images = modularSoldiers.painted.load("test", "templates/" .. name)
+        check(kit, name .. " painted", name)
+    end
+    assert(#cut == 0, #cut .. " of " .. frames .. " frames cut off: " .. table.concat(cut, ", "))
+    print("Whole frames: " .. frames)
+end
+
 local function run(case)
     local s = assert(SETUP[case], "unknown case " .. case)
     s[1]()
@@ -172,6 +213,7 @@ local function run(case)
     assert(e.from == s[3], "expected the engine from " .. s[3] .. ", got " .. tostring(e.from))
     for _, path in ipairs(looks) do assert(loadstring(read(path), "@" .. path))() end
     if case == "painted" then checkSheets() end
+    if case == "edges" then checkEdges() end
     local variants = { s[4] }
     for _, v in ipairs(s[5] or {}) do variants[#variants + 1] = v end
     for _, v in ipairs(variants) do

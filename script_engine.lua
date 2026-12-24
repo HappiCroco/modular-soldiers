@@ -13,7 +13,7 @@
 -- sure of the newest engine; without it a unit mod's own copy runs.
 -- In a unit mod:  require("msEngine/<mod id>")  before its own files.
 -- =========================================================
-local VERSION = "0.9.0"
+local VERSION = "0.9.1"
 local PREFIX = "msEngine/"
 local MODULE_NAME = ...
 local FROM = type(MODULE_NAME) == "string" and MODULE_NAME:sub(#PREFIX + 1) or "?"

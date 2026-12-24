@@ -15,7 +15,7 @@
 # the same ones every copy carries; this file holds the split scripts and the
 # Brandenburg Infiltrators' patches, which only this mod has.
 [manifest]
-version = "0.9.0"
+version = "0.9.1"
 priority = 20
 
 [publish]
