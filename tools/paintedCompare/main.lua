@@ -83,10 +83,11 @@ local function strip(engine, dir, out, label)
         return s and love.filesystem.newFileData(s, rel:match("[^/]+$")) or nil
     end }
     if engine == "HEAD" then
-        for _, n in ipairs({ "rig", "hands", "props", "dead", "kits", "poseEdits", "poses", "frame", "variants", "paint" }) do
+        local loader = read("HEAD/script_engine.lua")
+        for n in loader:match("local MODULES = (%b{})"):gmatch('"(%w+)"') do
             package.preload["includes/mods/modularSoldiers/" .. n] = assert(loadstring(read("HEAD/script_" .. n .. ".lua")))
         end
-        package.preload["msEngine/compare"] = assert(loadstring(read("HEAD/script_engine.lua")))
+        package.preload["msEngine/compare"] = assert(loadstring(loader))
     else
         package.preload["msEngine/compare"] = assert(loadfile(engine))
     end
