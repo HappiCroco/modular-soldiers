@@ -1,8 +1,8 @@
 -- =========================================================
 -- MODULAR SOLDIERS: POSE EDITS
--- Written by the soldier viewer's pose editor (right-click a pose, drag the
--- joints, Ctrl+S). Applied over script_poses.lua, in the viewer and in game.
--- Joint fields only; anything else in a pose stays as script_poses.lua has it.
+-- Written by the pose editor, in QM Engine or in the soldier viewer. Applied over
+-- script_poses.lua, in the viewer and in game: the joints as they stand here, and in
+-- `more` what else differs from script_poses.lua (hands, layers, things he holds).
 -- =========================================================
 soldierPoseEdits = {
     ["attack1@infiltrator"] = {

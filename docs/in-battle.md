@@ -21,6 +21,20 @@ end
 Modular Soldiers also stops the game's own converters (the ones that turn plain riflemen into SS, Fallschirmjäger
 or officers) from touching soldiers wearing a unit, so your men stay yours.
 
+## In place of some of the game's soldiers
+
+With QuarterMaster 3.3.0 or later no code of your own is needed: `share` gives the percent of a unit's soldiers
+that arrive as yours, in every mode.
+
+```lua
+modularSoldiers.load("myMod", {
+    { folder = "soldiers/raider", name = "myMod_raider", title = "Night Raider", unit = "axis", share = 25 },
+})
+```
+
+`mod.json` needs `"qm_features": ["soldier_events"]` for it. The soldier editor in QM Engine writes both; see
+[Poses, frames and sets](poses-and-sets.md#loading-several-soldiers).
+
 ## Joining German waves in Classic
 
 `spawnAxisTroops(x, y, "")` is the game's own call to put a German rifleman on the map. In Classic, every wave

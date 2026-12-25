@@ -9,7 +9,9 @@
 --   body:  over the arms, torso and pack, under the helmet and the hands
 --   mid:   over the body and helmet, under the hands
 --   top:   over the hands
--- x, y is the prop's centre (sprite px from the sprite centre); angle in degrees.
+-- joined = { x, y, angle, hand =, layer = }: what is different for a joined man (R.joinedPose in script_rig.lua)
+-- x, y is the prop's centre (sprite px from the sprite centre); angle in degrees; scale: 1 as drawn.
+-- A joined man (painted or drawn) holds the drawn ones of script_items.lua, in the same places and sizes.
 -- =========================================================
 soldierProps = soldierProps or {}
 local lg = love.graphics
@@ -32,6 +34,18 @@ local function tubeShine(w, h, fill, t)
     local r, g, b = hex(fill)
     lg.setColor(r + (1 - r) * t, g + (1 - g) * t, b + (1 - b) * t, 1)
     lg.rectangle("fill", -w * 0.18, -h / 2 + 1, w * 0.3, h - 2, 1, 1)
+end
+
+-- Every thing that can be a picture or a drawing of its own. The last three are another view of the one they begin with:
+-- a prop with fired = true or bore = true is drawn as that one where there is one.
+soldierProps.NAMES = { "bazooka", "faust", "panzerfaust", "flareTube", "flarePistol", "mortar", "shell", "paper", "map",
+    "handset", "binoculars", "pistol", "knife", "radio", "wire", "panzerfaustFired", "flarePistolUp" }
+
+-- The drawn ones, by name.
+local drawn
+function soldierProps.drawn(name)
+    drawn = drawn or soldierItems and soldierLive and soldierLive.items(soldierLive.read(soldierItems), soldierProps.NAMES) or {}
+    return drawn[name]
 end
 
 local DRAW = {}

@@ -14,6 +14,9 @@ The same sheet works two ways:
 
 Any piece you leave out is drawn by the mod as usual, so you can start with just a head.
 
+Since 0.10.0 a soldier can also be a drawing that is worked out anew for every pose, sharp at every angle and with limbs
+that bend in one piece: [Draw a unit](live-soldiers.md).
+
 ## 1. Pick a template
 
 Each folder in [`templates/`](../templates/) is one kit, drawn by the mod piece by piece:
@@ -40,7 +43,7 @@ shows soldiers at half size, so the boxes are twice the size he appears on scree
 | `torsoCrouch` | Shoulders, full lower back and gear in cover | Paint the whole silhouette. An empty box falls back to `torso` or the rig |
 | `torsoProne` | The same, lying flat: back, belt, pouches | Used when he lies down or is pinned |
 | `upperArmLeft`, `upperArmRight` | Shoulder to elbow | The middle stretches on a reach. Keep the shoulder and elbow on the crosses |
-| `forearmLeft`, `forearmRight` | Elbow to wrist, sleeve and cuff | The wrist follows the hand. A bent arm may hide part of the sleeve |
+| `forearmLeft`, `forearmRight` | Elbow to wrist, sleeve and cuff | The wrist follows the hand. A bent arm may hide part of the sleeve. It fades in over the upper arm, so paint elbow patches on the upper arm |
 | `handFist` | A closed fist | The pose turns the hand around the red cross |
 | `handOpen` | An open hand | Reaching, pointing, catching |
 | `handGrip` | A hand round a grip or handle | Pistol grips, magazines, reloading |
@@ -50,7 +53,7 @@ shows soldiers at half size, so the boxes are twice the size he appears on scree
 | `bootSide` | Complete boot lying on its side | Sits at the ankle and turns with the shin and the pose's foot angle |
 | `dead` | The body on the ground, seen from the front | Shown as it is, centred |
 
-Left and right mean **his** left and right. Facing down, his left is on your right. Paint only one side if you
+Left and right in the names mean the left and right **of the picture**. Facing down, his right arm is `upperArmLeft`. Paint only one side if you
 like. The other side borrows the limb mirrored. You can paint just the upper arm or just the forearm.
 The pose sets each hand's turn and mirror.
 When a prone grip shows only fingertips around the helmet, the rig draws those fingertips in the kit's colours.
@@ -65,7 +68,7 @@ For `bootSide`, the toe turns at the instep while the shaft stays aligned with t
 Older sheets with boots painted into the shins still load with their original knee-to-foot layout.
 
 Leave out the rifle, his shadow and muzzle flashes: the game draws those. Radios, bazookas and the other things
-he holds are drawn by the mod.
+he holds are drawn by the mod, unless you [bring your own](#things-he-holds).
 
 Paint a sleeve at full length. Keep a cuff in the last quarter near the hand. On a reach the two ends keep
 their length. When the arm points towards you, all three sections shorten. The pose can also change the width
@@ -107,8 +110,84 @@ Any editor with layers works: Aseprite, Krita, GIMP, Photoshop, Photopea (free, 
 5. Hide the template and guide layers and export **only your painting** as `parts.png`: PNG, transparent
    background, the same size as the template.
 
+In QM Engine the soldier editor opens the sheet for you: **Paint in another program**, in the Parts view. The first time it
+asks what you paint with, and **Other program...** changes it. What you save there shows on the soldier at once.
+
+You don't have to export each time either. Save your picture with its layers beside `parts.png`, as `parts.kra` (Krita),
+`parts.aseprite`, `parts.psd` (Photoshop, Affinity, Clip Studio Paint) or `parts.ora`. While the editor is open, every save of
+that file makes `parts.png` anew from the layers you can see, so hide the template and the guides. The `parts.png` from before
+is kept as `parts.png.bak`. Finished pictures work the same way: `frames/idle.kra` makes `frames/idle.png` anew. GIMP's `.xcf`
+can't be read: export `parts.png` once, and Ctrl+E does it again each time.
+
 A single piece can also be its own file, named after it (`head.png`, `torso.png`...) at the size of its box. It
 wins over the same piece on the sheet: handy for trying a variant of one piece.
+
+### Sharper: 200x200 frames
+
+A sheet at the template's size makes 100x100 frames, like the game's own. For large screens paint at twice the
+size (since 0.10.0):
+
+1. Make a template at that size: `love tools/soldierViewer --kit axis --template out --detail 2`. Or scale
+   `parts.png` and `guides.png` of any template to 200% and add the line `detail = 2,` under `return {` in its
+   `parts.lua`. The numbers of the boxes stay as they are.
+2. Paint as usual, with lines twice as wide in pixels. Single files (`head.png`) are twice the size of their box too.
+
+He is as large in the game as before, only finer. Each pose then takes four times the memory: about 12 MB for a unit
+that has shown all of its poses, instead of 2.
+
+A unit drawn in code, without a sheet, gets the same with `soldierKits.myUnit.detail = 2`.
+
+### Joined: limbs that flow into each other
+
+On an ordinary sheet every piece has its own dark outline, so a line crosses each elbow, knee and wrist. Since 0.10.0
+a sheet can leave the outlines to the mod. Add `joined = true,` under `return {` in its `parts.lua`, and:
+
+- Paint pieces **without** an outline. The mod draws one dark line round the arms and body together, one round the legs
+  and one round the head. Keep lines for things that lie on him: straps, pouches, fingers.
+- Paint the shoulders of `torso`, `torsoCrouch` and `torsoProne` out over the shoulder joints, 18 units to either side
+  of the red cross and 7 behind it, with ends as round and wide as the sleeve and in the same colour. The sleeve starts there
+  with a thin seam.
+- Paint both halves of a limb with straight middles and round ends, in the same cloth. Where they meet, the mod changes
+  over from one to the other along the line that halves the bend, rounds the outside and draws the folds in the crook.
+  Don't paint folds of your own within 4 units of an elbow or a knee.
+- A half that points at the ground is shorter than you painted it. The mod pushes it together by up to a quarter, and what
+  is left over goes in at the joint nearer to his body. So the cuff always shows, and anything that has to be seen
+  belongs in the 12 units above it.
+- Give every hand a wrist, about 11 units back from the red cross. The mod turns the hand with the forearm and lays the
+  sleeve over its wrist. Paint every hand as the one on the left of the picture: fingers down, thumb to the right when
+  you see its back. The mod mirrors it for the other arm.
+- The mod places the elbows of a joined man itself, so that both halves of the arm keep a natural length and
+  no elbow bends forwards. The hands stay where the pose has them, except one that would lie on his own shoulder. Keep
+  the sleeve about as wide on both sides of the elbow, and badges 8 units away from it.
+- Give boots an ankle narrower than the trouser leg, and end the leg a little above it.
+- The head lies over arms and hands, unless he puts a hand on his helmet.
+- The legs are seen from behind, as he lies on his belly. A knee pad facing up looks like a knee bent backwards.
+
+The line is 1.5 pixels of a 100x100 frame wide and nearly black. To match soldiers who are drawn with another one, name it
+in `parts.lua`: `line = 2,` and `lineColor = "333333",`. It is the same round every piece in every pose, and round the
+fallen man.
+
+If armour on the torso covers the shoulders, add `shoulderPads = true,` as well. The arms then stay under it, and plates
+lie over each other with a thin line: the upper arm over the forearm, the shin over the thigh. Paint the elbow guard as
+a round plate on the far end of the upper arm.
+
+A joined sheet needs `head`, all three torsos, the arms and legs (at least one side of each), `handFist` and both boots.
+If one is missing, he is put together the usual way.
+
+### Things he holds
+
+In some poses he holds a launcher, a mortar, a map and so on. The mod puts them into his hands where the game's own men have
+them: ready-made ones for a [joined](#joined-limbs-that-flow-into-each-other) man, simple ones in the kit's colours for any
+other. Since 0.10.0 you can change that:
+
+- To use your own, put a picture named after the item beside `parts.png`: `bazooka.png`, `faust.png`, `panzerfaust.png`,
+  `mortar.png`, `shell.png`, `flareTube.png`, `flarePistol.png`, `paper.png`, `map.png`, `handset.png`, `binoculars.png`,
+  `pistol.png`, `knife.png`, `radio.png` or `wire.png`. It is drawn with its middle in the item's place and turned with
+  the pose. Paint it at the sheet's `detail`. `panzerfaustFired.png` and `flarePistolUp.png` are for the empty tube and the
+  pistol pointed up.
+- In a drawing, a group with that name does the same: [Things he holds](live-soldiers.md#things-he-holds).
+- To leave the mod's own off, add `items = false,` under `return {` in `parts.lua`. Your own pictures are still drawn, and
+  the hands show in full where an item would have covered them.
 
 ## 3a. A new unit
 
@@ -152,6 +231,8 @@ modularSoldiers.newUnit({
   "entry_patch": "qm.toml"
 }
 ```
+
+Poses and frames of his own go into the same folder: [Poses, frames and sets](poses-and-sets.md).
 
 Then [put your unit in battle](in-battle.md): that page turns soldiers into your unit, with a Classic wave hook
 and a console command for testing.

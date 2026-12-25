@@ -8,7 +8,7 @@
 --   wheel on the helmet    turn the body; Shift + wheel: turn only the head
 --   Tab                    view: overlay / ours / game
 --   - / =                  overlay strength
---   Ctrl+Z                 undo
+--   Ctrl+Z / Ctrl+Y        undo, redo
 --   Ctrl+S                 save (script_poseEdits.lua at the repo root; the
 --                          game loads it too)
 --   Esc                    back to the grid (unsaved changes stay until R)
@@ -27,7 +27,7 @@ local view = 1
 local alpha = 0.6
 local Z = 7
 local drag = nil -- the handle being dragged
-local undo = {}
+local undo, redo = {}, {}
 local dirty = {} -- poseKey -> true (edited since the last save)
 E.open = false
 E.message = ""
@@ -193,13 +193,21 @@ function E.start(c, kitName, poseName)
     ctx = c
     ctx.kitName, ctx.poseName, ctx.pose = kitName, poseName, pose
     ctx.poseKey = poseKey(pose)
-    undo, drag = {}, nil
+    undo, redo, drag = {}, {}, nil
     E.open = true
     E.message = ""
     return true
 end
 
-local function pushUndo() undo[#undo + 1] = joints(ctx.pose) end
+local function pushUndo() undo[#undo + 1], redo = joints(ctx.pose), {} end
+local function step(from, to)
+    local j = table.remove(from)
+    if not j then return end
+    to[#to + 1] = joints(ctx.pose)
+    applyJoints(ctx.pose, j)
+    dirty[ctx.poseKey] = true
+    rebake(true)
+end
 
 -- -----------------------------------------------------------------------------
 -- saving: every pose edited so far goes into script_poseEdits.lua, merged with
@@ -211,15 +219,10 @@ local function luaValue(v, indent)
     elseif type(v) == "number" then
         return (v == math.floor(v)) and tostring(v) or string.format("%.1f", v)
     elseif type(v) == "table" then
-        if #v > 0 then
-            local parts = {}
-            for _, x in ipairs(v) do parts[#parts + 1] = luaValue(x) end
-            return "{ " .. table.concat(parts, ", ") .. " }"
-        end
-        local keys = {}
-        for k in pairs(v) do keys[#keys + 1] = k end
+        local keys, parts = {}, {}
+        for _, x in ipairs(v) do parts[#parts + 1] = luaValue(x) end
+        for k in pairs(v) do if type(k) == "string" then keys[#keys + 1] = k end end
         table.sort(keys)
-        local parts = {}
         for _, k in ipairs(keys) do parts[#parts + 1] = k .. " = " .. luaValue(v[k], (indent or "") .. "    ") end
         return "{ " .. table.concat(parts, ", ") .. " }"
     end
@@ -230,7 +233,8 @@ local function save()
     soldierPoseEdits = soldierPoseEdits or {}
     for key in pairs(dirty) do
         local pose = soldierPoses[key]
-        if pose then soldierPoseEdits[key] = joints(pose) end
+        local more = soldierPoseEdits[key] and soldierPoseEdits[key].more -- what QM Engine's editor changed besides the joints
+        if pose then soldierPoseEdits[key] = joints(pose) soldierPoseEdits[key].more = more end
     end
     local keys = {}
     for k in pairs(soldierPoseEdits) do keys[#keys + 1] = k end
@@ -240,14 +244,14 @@ local function save()
         "-- MODULAR SOLDIERS: POSE EDITS",
         "-- Written by the soldier viewer's pose editor (right-click a pose, drag the",
         "-- joints, Ctrl+S). Applied over script_poses.lua, in the viewer and in game.",
-        "-- Joint fields only; anything else in a pose stays as script_poses.lua has it.",
+        "-- The joints as they stand here, and in `more` what else differs from script_poses.lua.",
         "-- =========================================================",
         "soldierPoseEdits = {",
     }
     for _, k in ipairs(keys) do
         local j = soldierPoseEdits[k]
         out[#out + 1] = ('    ["%s"] = {'):format(k)
-        out[#out + 1] = "        helmet = " .. luaValue(j.helmet) .. ", body = " .. luaValue(j.body) .. ","
+        if j.helmet then out[#out + 1] = "        helmet = " .. luaValue(j.helmet) .. ", body = " .. luaValue(j.body) .. "," end
         for _, side in ipairs({ "left", "right" }) do
             if j[side] then out[#out + 1] = "        " .. side .. " = " .. luaValue(j[side]) .. "," end
         end
@@ -258,18 +262,28 @@ local function save()
             end
             out[#out + 1] = "        },"
         end
+        if j.more then out[#out + 1] = "        more = " .. luaValue(j.more) .. "," end
         out[#out + 1] = "    },"
     end
     out[#out + 1] = "}"
     out[#out + 1] = "return soldierPoseEdits"
     local path = ctx.root .. "script_poseEdits.lua"
+    local text, was = table.concat(out, "\n") .. "\n", io.open(path, "rb")
+    if was then -- the line ends the file has
+        if was:read("*a"):find("\r\n", 1, true) then text = text:gsub("\n", "\r\n") end
+        was:close()
+    end
     local f = io.open(path, "wb")
-    if not f then E.message = "could not write " .. path; return end
-    f:write(table.concat(out, "\n") .. "\n")
+    if not f then E.message = "could not write " .. path; return false end
+    f:write(text)
     f:close()
     dirty = {}
     E.message = "saved " .. #keys .. " pose(s) to script_poseEdits.lua (" .. os.date("%H:%M:%S") .. ")"
+    return true
 end
+
+-- Starts over: the poses were read again.
+function E.forget() dirty, undo, redo, drag, E.open = {}, {}, {}, nil, false end
 
 -- -----------------------------------------------------------------------------
 -- drawing
@@ -279,7 +293,7 @@ function E.draw()
     fitZoom()
     lg.clear(0.36, 0.38, 0.30, 1)
     local cx, cy = center()
-    local game = ctx.gameImage(ctx.kitName .. "_" .. ctx.poseName)
+    local game = ctx.gameImage(ctx.gameBody(ctx.kitName, ctx.poseName))
     local ours = ctx.baked[ctx.kitName] and ctx.baked[ctx.kitName][ctx.poseName]
     local v = VIEWS[view]
     -- both images are drawn at sprite scale (1 sprite px = Z screen px)
@@ -439,11 +453,9 @@ function E.keypressed(key)
     elseif key == "=" then
         alpha = math.min(1, alpha + 0.1)
     elseif key == "z" and ctrl then
-        local j = table.remove(undo)
-        if j then
-            applyJoints(ctx.pose, j)
-            rebake(true)
-        end
+        step(undo, redo)
+    elseif key == "y" and ctrl then
+        step(redo, undo)
     elseif key == "s" and ctrl then
         save()
     elseif key == "t" then

@@ -15,7 +15,7 @@
 # the same ones every copy carries; this file holds the split scripts and the
 # Brandenburg Infiltrators' patches, which only this mod has.
 [manifest]
-version = "0.9.0"
+version = "0.10.0"
 priority = 20
 
 [publish]
@@ -32,6 +32,18 @@ name = "includes/mods/modularSoldiers/frame"
 
 [[patches]]
 [patches.module]
+source = "script_svg.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/svg"
+
+[[patches]]
+[patches.module]
+source = "script_live.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/live"
+
+[[patches]]
+[patches.module]
 source = "script_rig.lua"
 before = "main.lua"
 name = "includes/mods/modularSoldiers/rig"
@@ -41,6 +53,12 @@ name = "includes/mods/modularSoldiers/rig"
 source = "script_hands.lua"
 before = "main.lua"
 name = "includes/mods/modularSoldiers/hands"
+
+[[patches]]
+[patches.module]
+source = "script_items.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/items"
 
 [[patches]]
 [patches.module]
@@ -95,6 +113,12 @@ name = "includes/mods/modularSoldiers/variants"
 source = "script_paint.lua"
 before = "main.lua"
 name = "includes/mods/modularSoldiers/paint"
+
+[[patches]]
+[patches.module]
+source = "script_sets.lua"
+before = "main.lua"
+name = "includes/mods/modularSoldiers/sets"
 
 [[patches]]
 [patches.pattern]

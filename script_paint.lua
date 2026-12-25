@@ -20,6 +20,10 @@
 -- sheet made from a template (templates/<kit>/, tools/soldierViewer
 -- --template); single pieces can also be given as <piece>.png at their box's
 -- size, and win over the sheet. A box left fully transparent is unpainted.
+-- A sheet painted at twice the size says `detail = 2` in parts.lua and keeps the
+-- numbers of its boxes; the frames are then baked at 200x200 instead of 100x100.
+-- poses.lua and frames/ in the same folder are his own poses, finished pictures
+-- and sets of frames (script_sets.lua).
 -- docs/painting-units.md is the guide.
 -- =========================================================
 local M = modularSoldiers
@@ -34,9 +38,14 @@ P.PIECES = PIECES
 
 -- A file from Mods/<modId>/<rel> as love FileData, or nil. The engine reads it
 -- itself, so a unit mod carrying the engine needs no other mod (happiTweaks'
--- modLibrary.readModFile looks in the same places).
+-- modLibrary.readModFile looks in the same places). QuarterMaster's own reader comes first
+-- where a mod asks for it (its feature mod_files): it opens zipped mods too.
 local function readFile(modId, rel)
     local fs = love.filesystem
+    if QM and QM.Files and QM.Files.read then
+        local bytes = QM.Files.read(modId, rel)
+        if bytes and #bytes > 0 then return fs.newFileData(bytes, rel:match("[^/\\]+$") or rel) end
+    end
     local places = {}
     if fs.getSourceBaseDirectory then places[#places + 1] = fs.getSourceBaseDirectory() .. "/Mods/" end
     if fs.getSaveDirectory then places[#places + 1] = fs.getSaveDirectory() .. "/Mods/" end
@@ -76,16 +85,73 @@ local function readLayout(modId, rel)
     return ok and type(layout) == "table" and type(layout.pieces) == "table" and layout or nil
 end
 
-local function makePiece(pixels, box, includesBoot)
+-- How far a limb reaches to both sides of its middle, row by row (script_rig.lua joins shortened sleeves with it).
+local function edgesOf(pixels, box, detail)
+    local edges, wide = {}, pixels:getWidth()
+    for y = 0, box[4] - 1 do
+        local row, l, r = math.min(pixels:getHeight() - 1, math.floor((y + 0.5) * detail)), nil, nil
+        for x = 0, wide - 1 do
+            local _, _, _, a = pixels:getPixel(x, row)
+            if a > 0.5 then l = l or x; r = x + 1 end
+        end
+        if l then edges[y] = { l / detail - box[5], r / detail - box[5] } end
+    end
+    -- the widest of the rows around: a plate that ends in a corner must not stick out when it is widened
+    local soft = {}
+    for y in pairs(edges) do
+        local l, r = edges[y][1], edges[y][2]
+        for near = y - 2, y + 2 do
+            if edges[near] then l, r = math.min(l, edges[near][1]), math.max(r, edges[near][2]) end
+        end
+        soft[y] = { l, r }
+    end
+    return soft
+end
+
+soldierLive.edgesOf = edgesOf
+
+function P.makePiece(pixels, box, includesBoot, detail)
     if blank(pixels) then return nil end
-    local x, y = math.floor(box[5]), math.floor(box[6])
+    local x, y = math.floor(box[5] * detail), math.floor(box[6] * detail)
     local pivot
     if x >= 0 and y >= 0 and x < pixels:getWidth() and y < pixels:getHeight() then
         pivot = { pixels:getPixel(x, y) }
     end
-    return { image = love.graphics.newImage(pixels), pivot = pivot, ax = box[5], ay = box[6], bx = box[7], by = box[8],
+    return { image = love.graphics.newImage(pixels, { dpiscale = detail }), pivot = pivot, ax = box[5], ay = box[6], bx = box[7], by = box[8],
         includesBoot = includesBoot, angle = box.angle, mirrored = box.mirrored, state = box.state,
-        completeCrouch = box.completeCrouch == true }
+        completeCrouch = box.completeCrouch == true, edges = box[7] and edgesOf(pixels, box, detail) or nil }
+end
+
+-- What he holds: items = false in parts.lua leaves it off, and <item>.png in the folder, or a group of that name in
+-- parts.svg, is drawn in place of the engine's own, its middle on the item's point. nil: the engine's own.
+function P.items(read, folder, layout, detail, drawn)
+    local items = layout.items == false and { only = true } or nil
+    for name, piece in pairs(drawn and soldierLive.items(drawn, soldierProps.NAMES) or {}) do
+        items = items or {}
+        items[name] = piece
+    end
+    for _, name in ipairs(soldierProps.NAMES) do
+        local file = read(folder .. "/" .. name .. ".png")
+        local ok, image = false, nil
+        if file then ok, image = pcall(love.graphics.newImage, file, { dpiscale = detail }) end
+        if ok then
+            items = items or {}
+            items[name] = image
+        end
+    end
+    return items
+end
+
+-- line and lineColor in parts.lua: the dark line round a joined man, to match men drawn in another way.
+function P.line(layout)
+    local width, hex = tonumber(layout.line), type(layout.lineColor) == "string" and layout.lineColor:match("^#?(%x%x%x%x%x%x)$")
+    if not width and not hex then return nil end
+    local color
+    if hex then
+        color = {}
+        for i = 1, 3 do color[i] = tonumber(hex:sub(i * 2 - 1, i * 2), 16) / 255 end
+    end
+    return { width = width and math.max(0.5, math.min(4, width)), color = color }
 end
 
 -- Every painted piece in a folder, by name.
@@ -93,10 +159,11 @@ function P.load(modId, folder)
     folder = folder:gsub("[/\\]+$", "")
     local layout = readLayout(modId, folder .. "/parts.lua")
     if not layout then
-        print("[modularSoldiers] " .. modId .. ": no " .. folder .. "/parts.lua (copy it from the template)")
-        return {}, 0
+        return {}, 0, 1, nil
     end
     local pieces, count = {}, 0
+    local detail = tonumber(layout.detail) or 1
+    detail = math.max(1, math.min(4, math.floor(detail)))
     local separateBoots = layout.separateBoots or layout.pieces.bootDown or layout.pieces.bootSide
     local sheetFile = readFile(modId, folder .. "/parts.png")
     local sheet = sheetFile and select(2, pcall(love.image.newImageData, sheetFile))
@@ -104,10 +171,20 @@ function P.load(modId, folder)
         print("[modularSoldiers] " .. modId .. ": could not read " .. folder .. "/parts.png")
         sheet = nil
     end
+    -- parts.svg: the drawing itself, worked out anew for every pose (script_live.lua). What it lacks comes from parts.png.
+    local file = readFile(modId, folder .. "/parts.svg")
+    local drawn = file and soldierLive.read(file:getString())
+    for _, what in ipairs(drawn and drawn.wrong or {}) do print("[modularSoldiers] " .. modId .. "/" .. folder .. "/parts.svg: " .. what) end
     for _, name in ipairs(PIECES) do
         local box = layout.pieces[name]
-        if box then
-            local x, y, w, h = box[1], box[2], box[3], box[4]
+        if box and drawn and drawn.pieces[name] then
+            pieces[name] = soldierLive.piece(drawn.pieces[name], box, detail)
+            if pieces[name] then
+                pieces[name].includesBoot = not separateBoots and (name == "shinLeft" or name == "shinRight")
+                count = count + 1
+            end
+        elseif box then
+            local x, y, w, h = box[1] * detail, box[2] * detail, box[3] * detail, box[4] * detail
             local single = readFile(modId, folder .. "/" .. name .. ".png")
             local pixels
             if single then
@@ -118,11 +195,27 @@ function P.load(modId, folder)
                 pixels:paste(sheet, 0, 0, x, y, w, h)
             end
             local includesBoot = not separateBoots and (name == "shinLeft" or name == "shinRight")
-            pieces[name] = pixels and makePiece(pixels, box, includesBoot) or nil
+            pieces[name] = pixels and P.makePiece(pixels, box, includesBoot, detail) or nil
             if pieces[name] then count = count + 1 end
         end
     end
-    return pieces, count
+    return pieces, count, detail, layout.joined and (layout.shoulderPads and "pads" or true) or false,
+        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, drawn and soldierLive.extras(drawn)
+end
+
+-- Where the arms are joined, when the sheet says so: { left = { x, y }, right = { x, y } } from the middle of his head.
+local function setShoulders(kit, at)
+    if type(at) ~= "table" then return end
+    kit.shoulders = { left = at.left or kit.shoulders.left, right = at.right or kit.shoulders.right }
+end
+
+-- His own poses, pictures and sets. A folder with none of them and no sheet either is a mistake.
+local function attach(kit, poseKit, modId, folder, painted)
+    folder = folder:gsub("[/\\]+$", "")
+    local look = M.sets.attach(kit, poseKit, folder, function(rel) return readFile(modId, rel) end, painted)
+    if not (look or painted) then
+        print("[modularSoldiers] " .. modId .. ": no " .. folder .. "/parts.lua (copy it from the template)")
+    end
 end
 
 -- Paints a kit: its pieces from the folder join any it already has.
@@ -132,8 +225,15 @@ function M.paint(kitName, modId, folder)
         print("[modularSoldiers] paint: no kit " .. tostring(kitName))
         return 0
     end
-    local pieces, count = P.load(modId, folder)
+    local pieces, count, detail, joined, items, line, shoulders, extras = P.load(modId, folder)
+    setShoulders(kit, shoulders)
+    attach(kit, kitName, modId, folder, joined ~= nil)
     kit.images = kit.images or {}
+    kit.items = items or kit.items
+    kit.joined = kit.joined or joined
+    kit.line = line or kit.line
+    kit.extras = extras or kit.extras
+    kit.detail = math.max(kit.detail or 1, detail)
     for name, p in pairs(pieces) do kit.images[name] = p end
     P.frames[kitName] = nil
     print("[modularSoldiers] " .. kitName .. ": " .. count .. " painted pieces from " .. modId .. "/" .. folder)
@@ -155,7 +255,8 @@ function M.newUnit(u)
     kit.images = nil
     soldierKits[u.name] = kit
     if soldierPoses and soldierPoses.addKit then soldierPoses.addKit(u.name, u.base, true) end
-    M.addVariant(u.name, u.tag or u.base, u.displayName or u.name)
+    -- displayName = false: soldiers given this look keep their names
+    M.addVariant(u.name, u.tag or u.base, u.displayName or u.displayName == nil and u.name or nil)
     if u.mod then M.paint(u.name, u.mod, u.folder or "parts") end
     return kit
 end
@@ -172,8 +273,10 @@ function M.reskin(tag, modId, folder)
         return 0
     end
     local kit = soldierKits.copy(base) -- a copy, so units built on this kit keep the plain look
-    local pieces, count = P.load(modId, folder)
-    kit.images = pieces
+    local pieces, count, detail, joined, items, line, shoulders, extras = P.load(modId, folder)
+    kit.images, kit.detail, kit.joined, kit.items, kit.line, kit.extras = pieces, detail, joined or false, items, line, extras
+    setShoulders(kit, shoulders)
+    attach(kit, kitName, modId, folder, joined ~= nil)
     P.reskins[tag] = { kit = kit, poseKit = kitName, frames = {} }
     for alias, of in pairs(KIT_OF) do -- reskinning the sarge reskins the grunts too
         if of == tag and not P.reskins[alias] then P.reskins[alias] = P.reskins[tag] end
@@ -187,6 +290,8 @@ end
 function P.reskinFrame(tag, state)
     local r = tag and P.reskins[tag]
     if not (r and state) then return nil end
+    local look = M.sets.of[r.kit]
+    if look and look.only then return nil end -- finished pictures: the rest is the game's
     if r.frames[state] == nil then
         local pose = soldierPoses.get(state, r.poseKit)
         local ok, image = false, nil

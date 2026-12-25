@@ -29,7 +29,9 @@ examples and the guides are in `modular-soldiers-for-artists.zip` on the
 |---|---|---|
 | A new look for units the game already has, no code | Paint parts sheets, drop them in a skin pack | [Make a skin (no programming)](docs/skins-for-artists.md) |
 | A new look for a unit the game already has | Paint the pieces on a parts sheet; one line of Lua | [Paint a unit](docs/painting-units.md#3b-a-reskin) |
+| A new unit, drawn | Change the shapes and colours of a ready-made man in QM Engine, and every pose follows | [Draw a unit](docs/live-soldiers.md) |
 | A new unit, painted by hand | Paint the pieces on a parts sheet; a small mod puts him in battle | [Paint a unit](docs/painting-units.md#3a-a-new-unit) |
+| Poses, frames or a walk of his own | The soldier editor in QM Engine, or one small Lua table | [Poses, frames and sets](docs/poses-and-sets.md) |
 | A new unit, built in code | Copy a kit, change colours and gear in Lua | [Build a unit in code](docs/code-units.md) |
 
 Then: [Put your unit in battle](docs/in-battle.md).
@@ -42,7 +44,7 @@ in Classic, and a reskin of the US riflemen.
 | Path | What it is |
 |---|---|
 | `script_*.lua`, `qm.toml`, `mod.json` | The mod itself (what QuarterMaster loads) |
-| `templates/<kit>/` | Parts sheets to paint over, one per kit, plus `mannequin/` in greys for units painted from scratch |
+| `templates/<kit>/` | Parts sheets to paint over, one per kit, plus `mannequin/` in greys for units painted from scratch and `live/`, a drawn man to start from |
 | `docs/` | The guides |
 | `examples/` | Three small example mods |
 | `tools/soldierViewer/` | The soldier viewer: our frames next to the game's, a pose editor, and the template maker |
@@ -63,6 +65,14 @@ love tools/soldierViewer --kit all --template templates
 
 Keys: number and letter keys pick kits (listed at the top of `main.lua`), G gun, S shadow, Z zoom, R reload the
 files, right-click a soldier to edit its pose.
+
+## The soldier editor in QM Engine
+
+QM Engine comes with QuarterMaster 3.3.0 or later. Open your mod there and turn on "Soldier editor" under Mod >
+Plugins. It draws soldiers and paints parts sheets with every pose changing as you work, moves joints, hands and what he
+holds, puts frames in order for reloading, throwing and walking, and starts new soldiers.
+[Poses, frames and sets](docs/poses-and-sets.md#in-qm-engine) goes through its views. Sheets and drawings
+open in the program you pick, and what you save there shows up on the soldier at once.
 
 ## Status
 

@@ -13,14 +13,14 @@
 -- sure of the newest engine; without it a unit mod's own copy runs.
 -- In a unit mod:  require("msEngine/<mod id>")  before its own files.
 -- =========================================================
-local VERSION = "0.9.0"
+local VERSION = "0.10.0"
 local PREFIX = "msEngine/"
 local MODULE_NAME = ...
 local FROM = type(MODULE_NAME) == "string" and MODULE_NAME:sub(#PREFIX + 1) or "?"
 local HOME = "modularSoldiers"
 
 -- @engine-modules (tools/bundle.py puts the scripts themselves here)
-local MODULES = { "rig", "hands", "props", "dead", "kits", "poseEdits", "poses", "frame", "variants", "paint" }
+local MODULES = { "svg", "live", "rig", "hands", "items", "props", "dead", "kits", "poseEdits", "poses", "frame", "variants", "paint", "sets" }
 local function init()
     for _, name in ipairs(MODULES) do require("includes/mods/modularSoldiers/" .. name) end
 end
