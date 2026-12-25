@@ -1,0 +1,27 @@
+# The soldier editor as a plugin of QM Engine: a soldier's drawn or painted parts with all his
+# poses beside them, the poses themselves, and the frames each state is drawn with.
+editor_api = 1
+name = "Soldier editor"
+main = "tools/soldierViewer/plugin.lua"
+
+[[kinds]]
+id = "sheet"
+name = "Soldiers"
+files = "**/parts.lua"
+new = true
+about = "A soldier put together from parts: draw them, or paint them on one sheet, and all his poses change with it. His poses and the frames of reloading, throwing and the rest can be his own too."
+
+[[kinds]]
+id = "own"
+name = "Soldiers' poses and sets"
+files = "**/poses.lua"
+
+[[kinds]]
+id = "look"
+name = "Soldiers in code"
+files = "**/script_look.lua"
+
+[[kinds]]
+id = "poses"
+name = "Modular Soldiers' poses"
+files = "script_poseEdits.lua"

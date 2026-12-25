@@ -21,6 +21,7 @@ local PAD = 4
 local GAP = 10
 local LABEL = 18 -- room for the default font's descenders above each box
 local MAX_W = 460
+local DETAIL = 1 -- pixels per unit of the boxes (--detail 2: a sheet twice the size, for 200x200 frames)
 local WORK = 256 -- scratch canvas; pieces are drawn around its centre
 
 local lg = love.graphics
@@ -103,7 +104,7 @@ T.armLengths = armLengths
 -- Draws fn() around the centre of a scratch canvas and crops it to what was
 -- drawn. Returns the pixels and the pivot inside them, or nil if empty.
 local function render(fn, clip)
-    local canvas = lg.newCanvas(WORK, WORK, { msaa = 8 })
+    local canvas = lg.newCanvas(WORK, WORK, { msaa = 8, dpiscale = DETAIL })
     lg.push("all")
     lg.setCanvas({ canvas, stencil = true })
     lg.clear(0, 0, 0, 0)
@@ -115,9 +116,9 @@ local function render(fn, clip)
     if not ok then canvas:release(); error(err, 0) end
     local data = canvas:newImageData()
     canvas:release()
-    local x0, y0, x1, y1 = WORK, WORK, -1, -1
-    for y = 0, WORK - 1 do
-        for x = 0, WORK - 1 do
+    local x0, y0, x1, y1 = WORK * DETAIL, WORK * DETAIL, -1, -1
+    for y = 0, WORK * DETAIL - 1 do
+        for x = 0, WORK * DETAIL - 1 do
             local _, _, _, a = data:getPixel(x, y)
             if a > 0 then
                 if x < x0 then x0 = x end
@@ -128,13 +129,14 @@ local function render(fn, clip)
         end
     end
     if x1 < 0 then return nil end
+    x0, y0, x1, y1 = math.floor(x0 / DETAIL), math.floor(y0 / DETAIL), math.floor(x1 / DETAIL), math.floor(y1 / DETAIL)
     -- symmetric about the pivot sideways, so a mirrored piece stays on its joint
     local half = math.max(WORK / 2 - x0, x1 - WORK / 2) + PAD
     x0, x1 = math.max(0, math.floor(WORK / 2 - half)), math.min(WORK - 1, math.ceil(WORK / 2 + half))
     y0, y1 = math.max(0, y0 - PAD), math.min(WORK - 1, y1 + PAD)
     local w, h = x1 - x0 + 1, y1 - y0 + 1
-    local out = love.image.newImageData(w, h)
-    out:paste(data, 0, 0, x0, y0, w, h)
+    local out = love.image.newImageData(w * DETAIL, h * DETAIL)
+    out:paste(data, 0, 0, x0 * DETAIL, y0 * DETAIL, w * DETAIL, h * DETAIL)
     return out, WORK / 2 - x0, WORK / 2 - y0
 end
 
@@ -153,7 +155,7 @@ local function pieces(kit, poseKit)
             -- Feather the shin over the thigh's round knee so the two pieces
             -- can turn independently without exposing the edge of a crop.
             pixels:mapPixel(function(_, y, r, g, b, a)
-                local t = math.max(0, math.min(1, (y - ay + 2) / kneeBlend))
+                local t = math.max(0, math.min(1, (y / DETAIL - ay + 2) / kneeBlend))
                 return r * t, g * t, b * t, a * t
             end)
         end
@@ -242,7 +244,7 @@ local function pieces(kit, poseKit)
     local dead = soldierPoses.get("dead", poseKit)
     if dead then
         local pixels = soldierRig.bakePixels(kit, dead)
-        local w, h = pixels:getDimensions()
+        local w, h = pixels:getWidth() / DETAIL, pixels:getHeight() / DETAIL
         list[#list + 1] = { name = "dead", pixels = pixels, ax = w / 2, ay = h / 2 }
     end
     -- Keep the same order across kits, including grips a kit may use later.
@@ -265,6 +267,7 @@ local function writeFile(path, data)
 end
 
 local function mkdir(path)
+    if T.mkdir then return T.mkdir(path) end
     os.execute('mkdir "' .. path:gsub("/", "\\") .. '" 2>nul')
 end
 
@@ -279,9 +282,35 @@ local function savePNG(path, canvas)
     writeFile(path, data:encode("png"):getString())
 end
 
-function T.write(dir, kitName, examples)
+-- One piece as the rig draws it, with straight alpha: pixels, and the joint inside them.
+local made = {}
+function T.piece(kitName, name, detail)
+    local id = kitName .. " " .. detail
+    if not made[id] then
+        local kit, poseKit = T.kit(kitName)
+        kit = soldierKits.copy(kit)
+        kit.detail, DETAIL = detail, detail
+        made[id] = {}
+        for _, p in ipairs(pieces(kit, poseKit)) do made[id][p.name] = p end
+    end
+    local p = made[id][name]
+    if not p then return nil end
+    local pixels = p.pixels:clone()
+    pixels:mapPixel(function(_, _, r, g, b, a)
+        if a > 0 and a < 1 then return math.min(1, r / a), math.min(1, g / a), math.min(1, b / a), a end
+        return r, g, b, a
+    end)
+    return pixels, p.ax, p.ay
+end
+
+function T.write(dir, kitName, examples, detail, name)
     local kit, poseKit = T.kit(kitName)
     if not kit then return false, "no kit " .. kitName end
+    DETAIL = detail or 1
+    if DETAIL > 1 then
+        kit = soldierKits.copy(kit)
+        kit.detail = DETAIL
+    end
     local list = pieces(kit, poseKit)
     -- flow the boxes into rows
     local x, y, rowH, W = GAP, GAP, 0, 0
@@ -291,7 +320,7 @@ function T.write(dir, kitName, examples)
             heading = y + rowH + LABEL + GAP
             x, y, rowH = GAP, heading + LABEL + GAP, 0
         end
-        local w, h = p.pixels:getDimensions()
+        local w, h = p.pixels:getWidth() / DETAIL, p.pixels:getHeight() / DETAIL
         if x > GAP and x + w > MAX_W then x, y, rowH = GAP, y + rowH + LABEL + GAP, 0 end
         p.x, p.y = x, y + LABEL
         x = x + math.max(w, 96) + GAP
@@ -299,7 +328,7 @@ function T.write(dir, kitName, examples)
         W = math.max(W, x)
     end
     local H = y + rowH + LABEL + GAP
-    local sheet, guides = lg.newCanvas(W, H), lg.newCanvas(W, H)
+    local sheet, guides = lg.newCanvas(W, H, { dpiscale = DETAIL }), lg.newCanvas(W, H, { dpiscale = DETAIL })
     local layout = {}
     lg.push("all")
     lg.setLineStyle("rough")
@@ -309,7 +338,7 @@ function T.write(dir, kitName, examples)
         lg.print("Optional hands   /   Keep each pose as shown", GAP, heading)
     end
     for _, p in ipairs(list) do
-        local w, h = p.pixels:getDimensions()
+        local w, h = p.pixels:getWidth() / DETAIL, p.pixels:getHeight() / DETAIL
         local box = string.format("{ %d, %d, %d, %d, %g, %g", p.x, p.y, w, h, p.ax, p.ay)
         if p.by then box = box .. string.format(", %g, %g", p.bx, p.by) end
         if p.state then box = box .. string.format(", state = %q, mirrored = %s", p.state, tostring(p.mirrored)) end
@@ -319,7 +348,7 @@ function T.write(dir, kitName, examples)
         lg.setCanvas(sheet)
         lg.setColor(1, 1, 1, 1)
         lg.setBlendMode("alpha", "premultiplied")
-        lg.draw(lg.newImage(p.pixels), p.x, p.y)
+        lg.draw(lg.newImage(p.pixels, { dpiscale = DETAIL }), p.x, p.y)
         lg.setBlendMode("alpha")
         lg.setColor(0.55, 0.55, 0.55, 1)
         lg.rectangle("line", p.x - 0.5, p.y - 0.5, w + 1, h + 1) -- just outside the box
@@ -346,7 +375,7 @@ function T.write(dir, kitName, examples)
     end
     lg.setCanvas()
     lg.pop()
-    local out = dir .. "/" .. kitName
+    local out = dir .. "/" .. (name or kitName)
     mkdir(out)
     savePNG(out .. "/parts.png", sheet)
     savePNG(out .. "/guides.png", guides)
@@ -355,10 +384,11 @@ function T.write(dir, kitName, examples)
         "-- Each piece: { x, y, width, height, pivot x, pivot y [, far joint x, far joint y] }:",
         "-- its box on parts.png and, inside the box, the joint it hangs from (and for limbs",
         "-- the joint it reaches to). Made by the soldier viewer (--template). Keep it next",
-        "-- to your painted parts.png; don't move the boxes.",
+        "-- to your painted parts.png; QM Engine can move a box with its picture.",
         "return {",
         "  kit = \"" .. kitName .. "\",",
-        "  separateBoots = true,",
+        "  separateBoots = true," .. (DETAIL > 1 and "\n  detail = " .. DETAIL
+            .. ", -- parts.png holds this many pixels per unit of the numbers below" or ""),
         "  pieces = {",
         table.concat(layout, "\n"),
         "  },",

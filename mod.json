@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "modular-soldiers",
   "name": "Modular Soldiers",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "game_version": ">=1.0",
   "authors": [
     "HappiCroco"

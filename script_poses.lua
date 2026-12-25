@@ -362,7 +362,7 @@ P["call@axis"] = {
     helmet = { 11.6, 0.5, -14 }, body = { angle = -15 }, gearFlip = true,
     left = { elbow = { -13, 3 }, hand = { -2, 20 }, grip = { map = "fistDiag" }, handAngle = 15 },
     right = { elbow = { 31, -4 }, hand = { 37.9, 5.9 }, grip = { map = "knuckles" }, handAngle = -20 },
-    props = { { "wire", 0, 0, 0, layer = "under", pts = { -9, 10, -18, 3, -30, -7, -45, -21 } },
+    props = { { "wire", 0, 0, 0, layer = "under", pts = { -9, 10, -22, 5, -36, -5, -45, -21 } },
         { "radio", 0, 14.5, 45, w = 17, h = 10, layer = "mid" } },
 }
 
@@ -545,10 +545,10 @@ local function proneBody(dx, dy, mirror, german)
         local L0, R0 = b.legs.left, b.legs.right
         b.legs = {
             -- the straight leg on the left now, toe down; the bent one on the
-            -- right, its foot on its side with the toe turned in, up-left
-            -- toward the middle (US pinned crop)
+            -- right, its foot on its side: the heel by the other leg, the toe
+            -- up and out, on the same side as the kneecap (US pinned crop)
             left = { hip = m(R0.hip), knee = m(R0.knee), foot = m(R0.foot), toe = "down" },
-            right = { hip = m(L0.hip), knee = m(L0.knee), foot = m(L0.foot), toe = -1, footAngle = 35 },
+            right = { hip = m(L0.hip), knee = m(L0.knee), foot = m(L0.foot), toe = 1, footAngle = 78 },
         }
         return b
     end
@@ -1482,9 +1482,15 @@ end
 
 -- Joint positions set by hand in the viewer's pose editor (script_poseEdits.lua,
 -- loaded before this file) go over the poses above.
-for key, j in pairs(soldierPoseEdits or {}) do
+local function edited(key, j)
     local pose = P[key]
     if pose then
+        -- whatever is no joint (hands, layers, things he holds)
+        if j.more then
+            local whole = soldierRig.merge(pose, j.more)
+            for k in pairs(pose) do pose[k] = nil end
+            for k, v in pairs(whole) do pose[k] = v end
+        end
         if j.helmet then pose.helmet = { j.helmet[1], j.helmet[2], j.helmet[3] } end
         if j.body then
             pose.body = pose.body or {}
@@ -1506,6 +1512,8 @@ for key, j in pairs(soldierPoseEdits or {}) do
     end
 end
 
+for key, j in pairs(soldierPoseEdits or {}) do edited(key, j) end
+
 -- Kit tweaks made after the pose-editor edits, so they build on them.
 -- (sarge reload8, 8x crop: his front fist sits ~4 px further out along the
 -- arm than the US one, with a bare stretch of forearm before it)
@@ -1513,6 +1521,20 @@ P["reload8@sarge"] = clone(P.reload8)
 do
     local l = P["reload8@sarge"].left
     l.hand = { l.hand[1] + 4, l.hand[2] + 1 }
+end
+for key, j in pairs(soldierPoseEdits or {}) do if key == "reload8@sarge" then edited(key, j) end end
+
+-- Where these lie for a joined man, whose hand is drawn whole and closes round what it holds (script_rig.lua: R.joinedPose).
+for _, pose in pairs(P) do
+    for _, p in ipairs(type(pose) == "table" and pose.props or {}) do
+        if p[1] == "shell" then p.joined = { 4, 10, 0, hand = "left", layer = "mid" }
+        elseif p[1] == "flareTube" then p.joined = { p[2], p[3] + 1, p[4], layer = "mid" }
+        elseif p[1] == "handset" then p.joined = { 1, 8, 75, hand = "left", layer = "mid" }
+        elseif p[1] == "knife" then p.joined = { -3, 5, -72, hand = p.hand, layer = "mid" } -- the blade out past his thumb
+        elseif p[1] == "radio" then p.joined = { p[2] + 3, p[3] + 1.5, p[4], layer = "mid" }
+        elseif p[1] == "flarePistol" and not p.bore then pose.left.grip.hand = "handGrip"
+        elseif p.hand then p.joined = { -p[2], -p[3], 180, hand = p.hand, layer = p.layer } end
+    end
 end
 
 return soldierPoses

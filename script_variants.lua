@@ -32,15 +32,22 @@ end
 function M.variantFrame(soldier)
     local variant = soldier and soldier.modularVariant
     if not variants[variant] then return end
+    local look = soldierKits[variant] and M.sets.of[soldierKits[variant]]
+    local own = look and look:frame(soldier)
+    if own or look and look.only then return own end
     return frame(variant, soldier.state) or frame(variant, "idle")
 end
 
 -- A body left on the ground: a variant's dead frame, or a reskinned unit's
 -- (deco.name is the game's "<tag>_dead"), else nil (the game's own).
 function M.decoFrame(deco)
-    local own = frame(deco.modularVariant, "dead")
-    if own then return own end
     local tag = type(deco.name) == "string" and deco.name:match("^(.+)_dead$")
+    local worn = M.painted and M.painted.reskins[tag]
+    local kit = soldierKits[deco.modularVariant] or worn and worn.kit
+    local look = kit and M.sets.of[kit]
+    if look and look.only then return look:dead() end
+    local own = look and look:dead() or frame(deco.modularVariant, "dead")
+    if own then return own end
     return M.painted and M.painted.reskinFrame(tag, "dead") or nil
 end
 
@@ -55,7 +62,7 @@ end
 function M.setVariant(soldier, variant)
     local spec = variants[variant]
     if not (soldier and spec and soldierKits and soldierKits[variant]) then return nil end
-    soldier.tag, soldier.name, soldier.modularVariant = spec.tag, spec.name, variant
+    soldier.tag, soldier.name, soldier.modularVariant = spec.tag, spec.name or soldier.name, variant
     return soldier
 end
 

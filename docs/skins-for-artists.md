@@ -22,7 +22,7 @@ animation. You paint **one sheet of pieces**, and the mod builds the soldier fro
 Inside you will find:
 
 - `templates/`: one folder per unit, each with `parts.png` (the sheet to paint over), `guides.png` (the joints)
-  and `parts.lua` (where the pieces are; never edit it).
+  and `parts.lua` (where the pieces are; leave its numbers alone).
 - `examples/`: ready-made little mods to copy.
 - `docs/`: the guides, this one included.
 
@@ -61,7 +61,7 @@ The rules that matter:
 - **Everything is seen from above, with him facing down** (his face and hands toward the bottom of the box).
   The body in `dead` is seen from the front. Keep the optional hands turned as shown in their boxes.
 - **Keep each piece inside its box**, and the joints on the red crosses. Don't move or resize the boxes.
-- **Left and right are his**: facing down, his left is on your right. You may paint only one side; the other
+- **Left and right are the picture's**: facing down, his right arm is on your left. You may paint only one side; the other
   side borrows it, mirrored.
 - **Paint the whole back in `torsoCrouch`**, including the jacket under the pack and any gear you want.
   With version 0.8.5 or later, you can change the shape without an oval showing through. Leave the whole
@@ -76,6 +76,10 @@ The rules that matter:
 - **Leave out the rifle, the shadow and muzzle flashes**: the game draws those.
 - **You can start with just a new helmet.** Leave the rest blank and the mod draws it for you.
 - Paint at the box size: the boxes are twice the size the soldier appears on screen.
+- **For sharper soldiers on big screens** (version 0.10.0 or later): scale the template to 200% before you paint, and add
+  the line `detail = 2,` under `return {` in `parts.lua`.
+- **For limbs that run into each other without black lines** (also 0.10.0): add `joined = true,` there too and paint the
+  pieces without outlines. How: [Joined](painting-units.md#joined-limbs-that-flow-into-each-other).
 
 The full list of pieces, one by one, is in [Paint a unit](painting-units.md#2-the-pieces).
 

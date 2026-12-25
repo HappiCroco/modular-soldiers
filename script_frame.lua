@@ -15,7 +15,11 @@ function M.frame(soldier)
     local variant = M.variantFrame and M.variantFrame(soldier)
     if variant then return variant end
     -- one of the game's units given painted pieces by another mod (M.reskin)
-    local reskin = M.painted and M.painted.reskinFrame(soldier.tag, soldier.state)
+    local worn = M.painted and M.painted.reskins[soldier.tag]
+    local look = worn and M.sets.of[worn.kit]
+    local own = look and look:frame(soldier)
+    if own then return own end
+    local reskin = worn and M.painted.reskinFrame(soldier.tag, soldier.state)
     if reskin then return reskin end
     -- the Modular Soldiers mod's own extras (the F2 swap, script_game.lua)
     return M.extraFrame and M.extraFrame(soldier) or nil

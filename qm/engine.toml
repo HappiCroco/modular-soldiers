@@ -1,4 +1,4 @@
-# The Modular Soldiers engine's own patches: its loader module and the three
+# The Modular Soldiers engine's own patches: its loader module and the four
 # changes to the game's code it needs to draw soldiers (QuarterMaster reads every
 # qm/*.toml of a mod next to its qm.toml). tools/bundle.py turns this file into
 # msEngine.toml for unit mods (the same patches, their mod's name and priority),
@@ -8,7 +8,7 @@
 # game's line is wrapped once however many mods carry the engine. The extra line
 # after a body is left on the ground only sets the same field again.
 [manifest]
-version = "0.9.1"
+version = "0.10.0"
 priority = 20
 
 # (each patch has an id: without one QuarterMaster numbers them per target, and
@@ -49,3 +49,13 @@ target = "includes/drawFiles.lua"
 pattern = '\(modularSoldiers and modularSoldiers\.frame\(soldier\) or _G\[soldier\.tag\.\."_"\.\.soldier\.state\]\)|_G\[soldier\.tag\.\."_"\.\.soldier\.state\]'
 position = "at"
 payload = '(modularSoldiers and modularSoldiers.frame(soldier) or _G[soldier.tag.."_"..soldier.state])'
+
+# a soldier's own pose can move the weapon in his hands (script_sets.lua): the game's
+# angle and offsets for his state go through modularSoldiers.gun before they are used
+[[patches]]
+[patches.regex]
+id = "msEngine-gun"
+target = "includes/drawFiles.lua"
+pattern = '(?:if modularSoldiers and modularSoldiers\.gun then angleAdjust, xAdjust, yAdjust = modularSoldiers\.gun\(soldier, angleAdjust, xAdjust, yAdjust, xScaleAdjust, yScaleAdjust\) end )?if\(soldier\.faction == "axis" and soldier\.flagged < 2\.5\) then'
+position = "at"
+payload = 'if modularSoldiers and modularSoldiers.gun then angleAdjust, xAdjust, yAdjust = modularSoldiers.gun(soldier, angleAdjust, xAdjust, yAdjust, xScaleAdjust, yScaleAdjust) end if(soldier.faction == "axis" and soldier.flagged < 2.5) then'

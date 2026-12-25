@@ -23,11 +23,15 @@
 -- --sheet writes the whole grid to a PNG and quits (for checking without looking at a window).
 -- --export <dir> writes the selected poses as <kit>_<pose>.png and quits.
 -- =============================================================================
+--
+-- Inside QM Engine plugin.lua runs this file: the table `qm` is there then, and
+-- the lists and numbers beside the grid are QM Engine's.
+-- =============================================================================
 function love.errorhandler(msg)
     print(debug.traceback(tostring(msg), 2))
     os.exit(1)
 end
-local GAME_DIR = os.getenv("MNB_GAME_DIR") or "D:/Games/Steam/steamapps/common/MudandBlood"
+local GAME_DIR = qm and qm.game or os.getenv("MNB_GAME_DIR") or "D:/Games/Steam/steamapps/common/MudandBlood"
 local SPRITES = GAME_DIR .. "/sprites/"
 
 -- kit: one kit or several side by side ("allied,axis", the default)
@@ -63,14 +67,18 @@ local function readFile(path)
     return s
 end
 
+-- the game's sprites: a folder beside the game, or packed in its mnb.exe
+local function readSprite(name)
+    return readFile(SPRITES .. name .. ".png") or qm and love.filesystem.read("game/sprites/" .. name .. ".png") or nil
+end
 local function readSpritePixels(name)
-    local bytes = readFile(SPRITES .. name .. ".png")
+    local bytes = readSprite(name)
     if bytes then return love.image.newImageData(love.filesystem.newFileData(bytes, name .. ".png")) end
 end
 local function gameImage(name)
     if soldierWeaponArt then name = soldierWeaponArt.stockName(name) end
     if images[name] == nil then
-        local bytes = readFile(SPRITES .. name .. ".png")
+        local bytes = readSprite(name)
         images[name] = bytes and love.graphics.newImage(love.filesystem.newFileData(bytes, name .. ".png")) or false
     end
     return images[name] or nil
@@ -103,8 +111,9 @@ local function gameBodyName(kit, pose)
 end
 
 -- repo root = two folders up from this viewer (the mod's files are at the root)
-local ROOT = (love.filesystem.getSource():gsub("[/\\]+$", "")) .. "/../../"
-local RIG_FILES = { "script_rig.lua", "script_hands.lua", "script_props.lua", "script_dead.lua", "script_kits.lua",
+local V = {} -- what plugin.lua uses of this file
+local ROOT = qm and qm.own .. "/" or (love.filesystem.getSource():gsub("[/\\]+$", "")) .. "/../../"
+local RIG_FILES = { "script_svg.lua", "script_live.lua", "script_rig.lua", "script_hands.lua", "script_items.lua", "script_props.lua", "script_dead.lua", "script_kits.lua",
     "script_poseEdits.lua", "script_poses.lua", "script_weaponArt.lua" }
 -- Unit mods' kits, added on top when their files are found. Paths from the
 -- repo root; a unit mod of your own can be added here, or given with
@@ -118,8 +127,12 @@ local editor = require("editor")
 -- the poses on screen or in a requested export
 local function shownPoses()
     if not soldierPoses then return {} end
-    if not opts.poses then return soldierPoses.ORDER end
     local list = {}
+    if qm then -- one soldier at a time: only the poses he has
+        for _, name in ipairs(soldierPoses.ORDER) do if soldierPoses.get(name, opts.kit) then list[#list + 1] = name end end
+        return list
+    end
+    if not opts.poses then return soldierPoses.ORDER end
     for name in opts.poses:gmatch("[^,]+") do list[#list + 1] = name end
     return list
 end
@@ -129,6 +142,7 @@ local function previewKit(name)
     local skin = modularSoldiers.painted.reskins[name]
     return skin and skin.kit or soldierKits[name]
 end
+local bakeShown
 local function loadRig()
     soldierRig, soldierKits, soldierPoses, soldierHands, soldierProps = nil, nil, nil, nil, nil
     soldierPoseEdits = nil
@@ -145,6 +159,12 @@ local function loadRig()
         return true
     end
     for _, f in ipairs(RIG_FILES) do
+        if V.keep and f == "script_poses.lua" then -- once without the edits, to tell what they change
+            local edits = soldierPoseEdits
+            soldierPoseEdits = nil
+            if not run(ROOT .. f, f) then return end
+            V.raw, soldierPoses, soldierPoseEdits = soldierPoses, nil, edits or {}
+        end
         if not run(ROOT .. f, f) then return end
     end
     -- Painted pieces (script_paint.lua): a unit file's sheet is read from its
@@ -156,17 +176,24 @@ local function loadRig()
         local bytes = readFile(lookDir .. rel)
         return bytes and love.filesystem.newFileData(bytes, rel) or nil
     end }
-    if not run(ROOT .. "script_paint.lua", "script_paint.lua") then return end
-    local function runLook(path, name, optional)
-        lookDir = path:match("^(.*[/\\])") or ""
+    for _, f in ipairs({ "script_sets.lua", "script_paint.lua" }) do if not run(ROOT .. f, f) then return end end
+    local function runLook(path, name, optional, dir)
+        lookDir = dir or path:match("^(.*[/\\])") or ""
         return run(path, name, optional)
     end
-    for _, f in ipairs(UNIT_LOOKS) do
+    editor.forget()
+    if V.looks then V.looks(runLook) end
+    for _, f in ipairs(qm and {} or UNIT_LOOKS) do
         if not runLook(ROOT .. f, f, true) then return end
     end
     for _, f in ipairs(extraLooks) do
         if not runLook(f, f) then return end
     end
+    bakeShown()
+end
+
+-- The frames of the kits on screen. Pose edits that aren't saved yet stay.
+function bakeShown()
     baked = {}
     CELL = 64
     for _, kitName in ipairs(kitList()) do
@@ -258,7 +285,8 @@ local function drawHeldWeapon(weapon, pose)
 end
 
 -- One soldier at (0,0) in game screen pixels, like the game's draw order.
-local function drawSoldier(body, state, weapon, pose)
+-- at: where his weapon is, in place of where the state has it (motion.lua).
+local function drawSoldier(body, state, weapon, pose, at)
     if not body then return end
     body:setFilter(filter, filter)
     local bw, bh = body:getDimensions()
@@ -267,17 +295,19 @@ local function drawSoldier(body, state, weapon, pose)
         love.graphics.draw(body, 2, 2, 0, 0.5, 0.5, bw / 2, bh / 2)
     end
     love.graphics.setColor(1, 1, 1, 1)
-    local g = (pose and GUN_FIX[state]) or GUN[state] or (not NO_GUN[state] and DEFAULT_GUN) or nil
+    local g = at or (pose and GUN_FIX[state]) or GUN[state] or (not NO_GUN[state] and DEFAULT_GUN) or nil
     local slung = pose and pose.slungWeapon
     local held = pose and pose.heldWeapon
     if showGun and held then drawHeldWeapon(weapon, pose) end
-    if showGun and g and not (slung or held) then
+    if showGun and g and not (slung or held or pose and pose.gun and pose.gun.hide) then
         local name = g.sprite .. "_" .. weapon
         local img = pose and weaponImage(name) or gameImage(name)
         if img then
             img:setFilter(filter, filter)
             local w, h = img:getDimensions()
-            love.graphics.draw(img, 0, 0, g.angle, g.sx or 1, g.sy or 1, w / 2 + g.x, h / 2 + g.y)
+            local angle, sx, sy, ox, oy = g.angle, g.sx or 1, g.sy or 1, w / 2 + g.x, h / 2 + g.y
+            if pose and pose.gun then angle, ox, oy = modularSoldiers.sets.place(pose.gun, angle, ox, oy, sx, sy) end
+            love.graphics.draw(img, 0, 0, angle, sx, sy, ox, oy)
         end
     end
     love.graphics.draw(body, 0, 0, 0, 0.5, 0.5, bw / 2, bh / 2)
@@ -286,7 +316,7 @@ end
 
 -- Scrolling (window only; --sheet always draws everything): mouse wheel,
 -- Up/Down, PageUp/PageDown, Home/End, or drag with the left mouse button.
-local scrollY = 0
+local scrollX, scrollY = 0, 0
 local function maxScroll()
     local content = 20 + #shownPoses() * CELL * opts.zoom + 20
     return math.max(0, content - love.graphics.getHeight())
@@ -295,11 +325,11 @@ local function scrollBy(dy)
     scrollY = math.min(math.max(scrollY + dy, 0), maxScroll())
 end
 
-local function drawGrid(scroll)
+local function drawGrid(scroll, across)
     local z = opts.zoom
     love.graphics.clear(0.36, 0.38, 0.30, 1) -- grassy ground, like a map
     love.graphics.push()
-    love.graphics.translate(0, -(scroll or 0))
+    love.graphics.translate(-(across or 0), -(scroll or 0))
     local kits = kitList()
     for row, name in ipairs(shownPoses()) do
         local y0 = 20 + (row - 1) * CELL * z
@@ -347,17 +377,21 @@ local function drawGrid(scroll)
     end
     love.graphics.pop()
     -- column headers stay at the top while scrolling
+    love.graphics.push()
+    love.graphics.translate(-(across or 0), 0)
     love.graphics.setColor(0.36, 0.38, 0.30, 0.9)
     love.graphics.rectangle("fill", 0, 0, 90 + 3 * #kits * CELL * z + 10, 18)
     local headers = { "game", "ours", "overlay" }
     for k, kitName in ipairs(kits) do
         for c = 1, 3 do
             love.graphics.setColor(1, 1, 1, 1)
-            local label = c == 1 and KIT_GAME[kitName] and KIT_GAME[kitName] .. " reference" or kitName .. " " .. headers[c]
+            local label = c == 1 and KIT_GAME[kitName] and KIT_GAME[kitName] .. " reference" or (V.label and V.label(kitName) or kitName) .. " " .. headers[c]
             love.graphics.print(label, 90 + ((k - 1) * 3 + c - 1) * CELL * z + 4, 4)
         end
     end
+    love.graphics.pop()
     love.graphics.setColor(1, 1, 1, 1)
+    if qm then return end
     local target = love.graphics.getCanvas()
     love.graphics.print(status, 4, (target and target:getHeight() or love.graphics.getHeight()) - 16)
 end
@@ -375,6 +409,7 @@ function love.load(args)
         elseif a == "--poses" then opts.poses = args[i + 1]; i = i + 1
         elseif a == "--look" then extraLooks[#extraLooks + 1] = args[i + 1]; i = i + 1
         elseif a == "--template" then opts.template = args[i + 1]; i = i + 1
+        elseif a == "--detail" then opts.detail = tonumber(args[i + 1]); i = i + 1
         elseif a == "--examples" then opts.examples = true
         end
         i = i + 1
@@ -395,7 +430,7 @@ function love.load(args)
         end
         local template = require("template")
         for name in kits:gmatch("[^,]+") do
-            local ok, msg = template.write(opts.template, name, opts.examples)
+            local ok, msg = template.write(opts.template, name, opts.examples, opts.detail)
             assert(ok, msg)
             print((ok and "template " or "FAILED ") .. name .. ": " .. msg)
         end
@@ -417,7 +452,11 @@ function love.load(args)
         return
     end
     local rows = math.max(1, #shownPoses())
-    local w, h = 90 + 3 * #kitList() * CELL * opts.zoom + 10, 40 + rows * CELL * opts.zoom
+    local function size() return 90 + 3 * #kitList() * CELL * opts.zoom + 10, 40 + rows * CELL * opts.zoom end
+    if opts.sheet then -- a picture has a largest size
+        while math.max(size()) > love.graphics.getSystemLimits().texturesize do opts.zoom = opts.zoom - 0.5 end
+    end
+    local w, h = size()
     if opts.sheet then
         local canvas = love.graphics.newCanvas(w, h)
         love.graphics.setCanvas(canvas)
@@ -437,8 +476,8 @@ end
 function love.draw()
     if editor.open then return editor.draw() end
     scrollBy(0) -- keep it in range after a zoom change or window resize
-    drawGrid(scrollY)
-    if editor.message ~= "" then
+    drawGrid(scrollY, scrollX)
+    if editor.message ~= "" and not qm then
         love.graphics.setColor(1, 0.9, 0.4, 1)
         love.graphics.print(editor.message, 300, love.graphics.getHeight() - 16)
     end
@@ -453,11 +492,14 @@ end
 local function openEditorAt(x, y)
     local z = opts.zoom
     local row = math.floor((y + scrollY - 20) / (CELL * z)) + 1
-    local col = math.floor((x - 90) / (CELL * z))
+    local col = math.floor((x + scrollX - 90) / (CELL * z))
     local name = shownPoses()[row]
     local kitName = kitList()[math.floor(col / 3) + 1]
     if not (name and kitName and col >= 0) then return end
-    editor.start({ baked = baked, gameImage = gameImage, root = ROOT, kits = kitList() }, kitName, name)
+    V.edit(kitName, name)
+end
+function V.edit(kitName, name)
+    return editor.start({ baked = baked, gameImage = gameImage, gameBody = gameBodyName, root = ROOT, kits = kitList() }, kitName, name)
 end
 
 local dragging = false
@@ -469,9 +511,13 @@ function love.mousereleased(x, y, button)
     if editor.open then return editor.mousereleased(x, y, button) end
     if button == 1 then dragging = false end
 end
-function love.mousemoved(x, y, _, dy)
+function love.mousemoved(x, y, dx, dy)
     if editor.open then return editor.mousemoved(x, y) end
-    if dragging then scrollBy(-dy) end
+    if dragging then
+        scrollBy(-dy)
+        local wide = 100 + 3 * #kitList() * CELL * opts.zoom
+        scrollX = math.max(0, math.min(scrollX - dx, wide - love.graphics.getWidth()))
+    end
 end
 
 function love.keypressed(key)
@@ -492,9 +538,23 @@ function love.keypressed(key)
     elseif KIT_KEYS[key] then
         opts.kit = KIT_KEYS[key]
         status = ""
-        loadRig()
+        bakeShown()
         love.window.setTitle("Soldier viewer - " .. opts.kit)
     elseif key == "-" then overlayAlpha = math.max(0.1, overlayAlpha - 0.1)
     elseif key == "=" then overlayAlpha = math.min(1, overlayAlpha + 0.1)
     end
 end
+
+-- ------------------------------------------------------------------ for plugin.lua
+V.opts, V.previewKit, V.soldier, V.gameImage, V.gameBody = opts, previewKit, drawSoldier, gameImage, gameBodyName
+V.KIT_WEAPON, V.KIT_GAME, V.weaponImage = KIT_WEAPON, KIT_GAME, weaponImage
+function V.gun(state) return GUN_FIX[state] or GUN[state] or not NO_GUN[state] and DEFAULT_GUN or nil end -- where the game has his weapon
+function V.root(path) if path then ROOT = path end return ROOT end
+function V.load() status, opts.kit = "", "" loadRig() return status end
+function V.view() return { gun = showGun, shadow = showShadow, smooth = filter == "linear" } end
+function V.set(name, value)
+    if name == "gun" then showGun = value
+    elseif name == "shadow" then showShadow = value
+    elseif name == "smooth" then filter = value and "linear" or "nearest" end
+end
+return V
