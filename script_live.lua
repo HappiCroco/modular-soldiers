@@ -26,7 +26,8 @@ function L.piece(drawn, box, detail)
     local p = { live = V.piece(drawn.text), name = drawn.name, ax = box[5], ay = box[6], bx = box[7], by = box[8], w = box[3], h = box[4],
         angle = box.angle, mirrored = box.mirrored, state = box.state, completeCrouch = box.completeCrouch == true,
         -- on the group of a limb's upper half: how strong the folds in its crook are, and how pointed its elbow or knee (1: as usual)
-        folds = tonumber(drawn.at and drawn.at["data-folds"]), point = tonumber(drawn.at and drawn.at["data-point"]) }
+        folds = tonumber(drawn.at and drawn.at["data-folds"]), point = tonumber(drawn.at and drawn.at["data-point"]),
+        squeeze = tonumber(drawn.at and drawn.at["data-squeeze"]) }
     if #p.live == 0 then return nil end
     return setmetatable(p, { __index = function(t, k)
         if k ~= "image" and k ~= "edges" and k ~= "pivot" then return nil end
@@ -425,7 +426,7 @@ local function build(o, m, q, k, v)
                 local side = x >= 0 and 1 or -1
                 local at = isFar and max(0.01, l_) or min(0, l_)
                 local wants = wide(side, max(o.first, min(o.last, at)))
-                local has = own(half, body, side, y)
+                local has = own(half, body, side, o.cap and not isFar and max(y, half.toRow(o.first)) or y) -- the round of the shoulder stays round
                 return toPixel(place(x * max(0.6, min(1.7, wants / max(0.5, has))), l_))
             end,
             unbend = function(px, py) -- a picture on a sleeve stays flat on its half
@@ -496,7 +497,7 @@ end
 
 local function halfKey(h)
     local plain = flat(h.p)
-    return idOf(h.p.live) .. (h.mirror and "m" or "") .. (h.p.folds or "") .. "," .. (h.p.point or "") .. (plain and table.concat(plain, " ") or "")
+    return idOf(h.p.live) .. (h.mirror and "m" or "") .. (h.p.folds or "") .. "," .. (h.p.point or "") .. "," .. (h.p.squeeze or "") .. (plain and table.concat(plain, " ") or "")
 end
 -- Draws a limb, or a part of it. only = "end": the rim of its cuff, "lower": the far half. grown: with the seam where a sleeve is sewn on, and what
 -- is inside of it left to the torso; "over": the forearm shows there too.
@@ -553,14 +554,17 @@ function L.limb(o)
     local function halfOf(p, mirror, length, widths, far)
         local P = max(1, p.by - p.ay)
         -- seen end-on it is shorter than it was drawn: pushed together a little, and the rest goes in at the end nearer to the body
-        local c = max(soldierRig.LIMB_SQUEEZE, min(1.15, length / P))
+        local c = max(p.squeeze or soldierRig.LIMB_SQUEEZE, min(1.15, length / P))
         local y0 = P - length / c
         local base = far and length or 0 -- where row P lies on the line
         return { p = p, mirror = mirror, P = P,
             toLine = function(y)
                 if y > P then return base + (y - P) * (far and 1 or 0.45) end
                 if y >= y0 then return base + (y - P) * c end
-                return base - length + (y - y0) * (far and 0.45 or 1)
+                if far then return base - length + (y - y0) * 0.45 end
+                -- the rows that went in lie at the joint, and the round of the shoulder keeps its shape: all of a sleeve over a
+                -- bare arm would stick out behind him otherwise
+                return base - length + min(0, y - max(0, min(y0, 0)))
             end,
             toRow = function(l)
                 l = l - base
