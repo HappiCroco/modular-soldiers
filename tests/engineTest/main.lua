@@ -27,10 +27,11 @@ end
 
 -- the Modular Soldiers mod itself: its loader and its scripts as separate modules
 local function home()
-    for _, n in ipairs({ "svg", "live", "rig", "hands", "items", "props", "dead", "kits", "poseEdits", "poses", "frame", "variants", "paint", "sets" }) do
+    local loader = read(REPO .. "script_engine.lua")
+    for n in loader:match("local MODULES = (%b{})"):gmatch('"(%w+)"') do
         preload("includes/mods/modularSoldiers/" .. n, read(REPO .. "script_" .. n .. ".lua"), "@script_" .. n .. ".lua")
     end
-    preload("msEngine/modularSoldiers", read(REPO .. "script_engine.lua"), "@script_engine.lua")
+    preload("msEngine/modularSoldiers", loader, "@script_engine.lua")
 end
 
 -- a unit mod carrying the bundle, optionally claiming another version
@@ -54,7 +55,7 @@ local function allUnits()
     realUnit("axis-units/stossTrupp", "stossTrupp")
     realUnit("axis-units/sturmGrenadiers", "sturmGrenadiers")
     realUnit("axis-units/italianBlackshirts", "italianBlackshirts")
-    realUnit("axis-units/sargeSidearm", "sargeSidearm", true)
+    realUnit("sargeSidearm", "sargeSidearm", true)
 end
 
 -- case -> setup, first require, expected winner, variant that must draw
