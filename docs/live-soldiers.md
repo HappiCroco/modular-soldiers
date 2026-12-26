@@ -62,6 +62,8 @@ attribute, so give one that suits a straight limb.
 | `side` | 1 on the left of the picture, -1 on the right |
 | `lying` | 1 while he lies on his belly, otherwise 0 |
 | `head` | How far his head is turned against his body, in degrees |
+| `raised` | For a part of his own on a limb: how far that limb is raised, 0 hanging down, 90 level |
+| `out` | For the same: how far the limb points to his outside, 0 straight ahead, 90 sideways, 180 back |
 
 There are `min`, `max`, `abs`, `floor`, `sqrt`, `sin` and `cos` (of degrees), `pi`, `clamp(v, a, b)`, which keeps v between a
 and b, and `ramp(v, a, b)`, which goes smoothly from 0 at a to 1 at b.
@@ -80,6 +82,7 @@ A group with `data-on` is a part the game's soldiers don't have, such as a satch
 | `data-order` | What it lies over: legs 10, arms 20, body 30, head 40. Without it 34, on his back and under his head |
 | `data-poses` | When he wears it: `upright`, `hunched`, `lying`. Without it always |
 | `data-line="none"` | No dark line round it |
+| `data-values="size:1 skirt:11"` | Numbers of its own. Its sums can use them by name, and the editor shows a field for each |
 
 A pose can give any part another place in the order: [Poses](poses-and-sets.md#poses).
 

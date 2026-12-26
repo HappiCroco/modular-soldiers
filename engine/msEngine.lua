@@ -51,15 +51,30 @@ local sin, cos, tan, pi, exp = math.sin, math.cos, math.tan, math.pi, math.exp
 -- Live values
 -- ---------------------------------------------------------
 -- What sums in braces may use. The rig sets them before it draws a piece (script_live.lua).
-V.REST = { bend = 0, short = 0, turn = 0, side = 1, lying = 0, head = 0 }
+V.REST = { bend = 0, short = 0, turn = 0, side = 1, lying = 0, head = 0, raised = 35, out = 30 }
 local env = { min = min, max = max, abs = abs, floor = floor, sqrt = sqrt, pi = pi,
     sin = function(d) return sin(math.rad(d)) end, cos = function(d) return cos(math.rad(d)) end,
     clamp = function(v, a, b) return max(a or 0, min(b or 1, v)) end,
     ramp = function(v, a, b) local t = max(0, min(1, (v - a) / (b - a))) return t * t * (3 - 2 * t) end } -- 0 below a, 1 above b
-function V.live(values)
+local mine = {}
+function V.live(values, own) -- own: the numbers of the piece itself (V.numbers)
+    for name in pairs(mine) do env[name] = nil end
+    mine = own or {}
+    for name, v in pairs(mine) do env[name] = v end
     for name, rest in pairs(V.REST) do env[name] = values and values[name] or rest end
 end
 V.live()
+local TAKEN = {}
+for name in pairs(env) do TAKEN[name] = true end
+-- A part's own numbers, for its sums to use: data-values="size:1 skirt:11". Also their names in order; the engine's can't be taken.
+function V.numbers(text)
+    local out, names = {}, {}
+    for name, v in (text or ""):gmatch("([%a_][%w_]*):(%-?[%d.]+)") do
+        v = tonumber(v)
+        if v and not TAKEN[name] and not out[name] then out[name], names[#names + 1] = v, name end
+    end
+    return out, names
+end
 local sums = {}
 -- A text with sums in braces, worked out. The second result says what is wrong with it.
 local function fill(text)
@@ -1056,17 +1071,19 @@ function V.draw(C, tree, m, o)
 end
 
 -- What of a tree lies where: calls see(path, m, half, node) for every shape that is drawn, half: half its line and its blur.
-function V.walk(tree, see)
+-- live: as it is with the values of the moment, not as its plain attributes have it.
+function V.walk(tree, see, live)
     local function go(node, m, line, wide)
         for _, kid in ipairs(node) do
             local at = kid.at
             local makes = SHAPES[kid.tag]
             if (makes or kid.tag == "g" or kid.tag == "image") and at.display ~= "none" then
-                local now = at.transform and times(m, V.transform(at.transform)) or m
+                local t = live and value(kid, "transform") or at.transform
+                local now = t and times(m, V.transform(t)) or m
                 local l, w = at.stroke or line, num(at["stroke-width"], wide)
                 if kid.tag == "g" then go(kid, now, l, w)
                 else
-                    local d = makes and makes(at) or not makes and SHAPES.rect(at)
+                    local d = live and kid.live and kid.live.d and fill(kid.live.d) or makes and makes(at) or not makes and SHAPES.rect(at)
                     if d then see(V.path(d), now, (l and l ~= "none" and w / 2 or 0) * sqrt(abs(now[1] * now[4] - now[2] * now[3])), kid, d) end
                 end
             end
@@ -1075,7 +1092,7 @@ function V.walk(tree, see)
     go(tree, ONE, nil, 1)
 end
 
--- The box round everything a piece draws: x0, y0, x1, y1.
+-- The box round everything a piece draws: x0, y0, x1, y1. With the values of the moment (V.live), so set those first.
 function V.bounds(tree)
     if tree.box then return unpack(tree.box) end
     local x0, y0, x1, y1 = 1e9, 1e9, -1e9, -1e9
@@ -1085,11 +1102,11 @@ function V.bounds(tree)
                 x0, y0, x1, y1 = min(x0, run[i] - half), min(y0, run[i + 1] - half), max(x1, run[i] + half), max(y1, run[i + 1] + half)
             end
         end
-    end)
+    end, tree.alive)
     if x1 < x0 then x0, y0, x1, y1 = 0, 0, 0, 0 end
-    local more = tree.alive and 3 or 0.5 -- live values may move something
-    tree.box = { x0 - more, y0 - more, x1 + more, y1 + more }
-    return unpack(tree.box)
+    local box = { x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5 }
+    if not tree.alive then tree.box = box end
+    return unpack(box)
 end
 
 -- The canvas as pixels, their colours not multiplied by alpha, as PNG files have them.
@@ -1151,7 +1168,7 @@ end
 
 -- The piece alone, in its box, as a sheet has it.
 function L.pixels(p, detail, values)
-    V.live(values)
+    V.live(values, p.own)
     local C = V.canvas(-p.ax, -p.ay, p.w, p.h, detail)
     V.draw(C, p.live)
     return V.pixels(C)
@@ -1229,11 +1246,12 @@ local function show(image, ix, iy, k)
     lg.push()
     lg.origin()
     lg.setColor(1, 1, 1, 1)
-    lg.draw(image[1], (ix + image[2]) / k, (iy + image[3]) / k)
+    lg.draw(image[1], (ix + image[2]) / k, (iy + image[3]) / k, 0, 1 / k, 1 / k)
     lg.pop()
 end
-local function picture(C, k)
-    local image = lg.newImage(V.pixels(C), { dpiscale = k })
+local function picture(C)
+    -- without a dpiscale: LOVE rounds a picture's size to whole units, and one of 61 pixels at 2 would be stretched to 62
+    local image = lg.newImage(V.pixels(C), { dpiscale = 1 })
     image:setFilter("nearest", "nearest") -- its pixels are the ones it is drawn on
     return { image, C.x, C.y }
 end
@@ -1253,8 +1271,9 @@ function L.draw(p, more, warp)
     v.turn = math.deg(math.atan2(m[2], m[1]))
     local tree = p.live
     local plain = flat(p)
-    local key = (plain and "flat " .. table.concat(plain, " ") or "") .. idOf(tree) .. " " .. matKey(m) .. k .. (warp and warp.key or "") .. valuesKey(tree, v)
+    local key = (plain and "flat " .. table.concat(plain, " ") or "") .. idOf(tree) .. " " .. matKey(m) .. k .. (warp and warp.key or "") .. valuesKey(tree, v) .. (p.values or "")
     local it = keep(key, function()
+        V.live(v, p.own)
         local x0, y0, x1, y1 = V.bounds(tree)
         local a0, b0, a1, b1 = 1e9, 1e9, -1e9, -1e9
         for i = 0, warp and 24 or 3 do
@@ -1265,7 +1284,6 @@ function L.draw(p, more, warp)
         end
         a0, b0 = floor(a0) - 1, floor(b0) - 1
         local C = V.canvas(a0, b0, ceil(a1) + 1 - a0, ceil(b1) + 1 - b0, 1)
-        V.live(v)
         if warp then
             V.draw(C, tree, { q, 0, 0, q, 0, 0 }, { flat = plain, bend = function(x, y)
                 x, y = warp.f(x / q, y / q)
@@ -1277,7 +1295,7 @@ function L.draw(p, more, warp)
                 return x * q, y * q
             end })
         else V.draw(C, tree, m, { flat = plain }) end
-        return { images = { picture(C, k) } }
+        return { images = { picture(C) } }
     end)
     show(it.images[1], ix, iy, k)
 end
@@ -1602,7 +1620,7 @@ local function masked(it, box, f)
             out.r[i], out.g[i], out.b[i], out.a[i] = C.r[j] * s, C.g[j] * s, C.b[j] * s, a * c
         end
     end
-    return picture(out, it.k)
+    return picture(out)
 end
 
 local function halfKey(h)
@@ -1623,7 +1641,7 @@ local function limb(o, key, more)
     local out = o.outward or it.u
     local what = o.only or o.grown and ("grown %s %.2f %.2f"):format(tostring(o.grown), out[1], out[2]) or "whole"
     if it.images[what] == nil then
-        if what == "whole" then it.images.whole = picture(it.C, k)
+        if what == "whole" then it.images.whole = picture(it.C)
         elseif what == "lower" then it.images.lower = masked(it, { 0, 0, it.C.w, it.C.h }, it.farShare)
         elseif what == "end" then
             local w, far = it.w, it.lb - 0.6
@@ -1721,6 +1739,7 @@ end
 --   <g id="satchel" data-on="torso" data-order="34" data-poses="upright hunched" transform="..."> ... </g>
 -- data-on: torso, head, or leftArm, leftForearm, leftHand, leftThigh, leftShin and the same for right. The group's own place on
 -- the sheet is the joint of that part. data-order: script_rig.lua's R.ORDER. data-line="none": no dark line round it.
+-- data-values="size:1 skirt:11": numbers of its own that its sums can use, and the editor shows.
 function L.extras(doc)
     local out
     for _, name in ipairs(doc.order) do
@@ -1730,7 +1749,7 @@ function L.extras(doc)
         if tree and #tree > 0 then
             out = out or {}
             out[#out + 1] = { name = name, on = on, order = tonumber(drawn.at["data-order"]), poses = drawn.at["data-poses"], line = drawn.at["data-line"] ~= "none",
-                piece = { live = tree, name = name, ax = 0, ay = 0 } }
+                piece = { live = tree, name = name, ax = 0, ay = 0, own = (V.numbers(drawn.at["data-values"])), values = drawn.at["data-values"] } }
         end
     end
     return out
@@ -4117,7 +4136,7 @@ end
 -- What lies over what in a joined man, from below to above. pose.order puts one of them elsewhere, e.g.
 -- { leftArm = 35 } for an arm over his back. leftForearm and rightForearm are there only when they are asked for, or when
 -- the hand holds his helmet: the forearm and its hand once more, over what is below them.
--- Pieces of his own that hang on a part of him (data-on in parts.svg) join the list with their own number.
+-- Pieces of his own that hang on a part of him (data-on in parts.svg, own in parts.lua) join the list with their own number.
 R.ORDER = { under = 0, legs = 10, body = 15, mid = 16, leftArm = 20, rightArm = 20, torso = 30, extra = 34, shouldered = 38, head = 40, forearm = 45, top = 60 }
 
 -- What lies over what: { torso = 30, head = 40, leftArm = 20, ... } for this pose, extra parts too. leftForearm and
@@ -4150,6 +4169,32 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
     local h, order, pads = pose.helmet, layersOf(kit, pose, arms), kit.joined == "pads"
     if soldierLive then soldierLive.man = { lying = pose.legs and 1 or 0, head = (h[3] or bodyAngle) - bodyAngle } end
     for side, arm in pairs(arms) do arm.outward = { rotate(side == "left" and -1 or 1, 0, bodyAngle) } end
+    -- What a part of his own that hangs on a limb is told of it, so that it can be drawn as the hollow thing it is (a shoulder
+    -- plate): how far the limb is raised, 0 hanging down and 90 level, by how much of its length one sees from above; and how far
+    -- it points to his outside, 0 straight ahead, 90 sideways, 180 back.
+    local function limbSeen(side, half, from, to)
+        local name = side and ({ Arm = "upperArm", Forearm = "forearm", Thigh = "thigh", Shin = "shin" })[half]
+        local p = name and sidePiece(kit, name, side)
+        if not (p and p.by) then return end
+        local dx, dy = rotate(to[1] - from[1], to[2] - from[2], -bodyAngle)
+        soldierLive.man.raised = math.deg(math.asin(math.min(1, math.sqrt(dx * dx + dy * dy) / math.max(1, p.by - p.ay))))
+        soldierLive.man.out = math.deg(math.atan2(side == "left" and -dx or dx, dy))
+    end
+    -- Of the painted views of a part the one whose limb points most nearly the same way. Lying on his belly he is tipped forwards.
+    local function viewOf(views)
+        local function way(raised, out)
+            local r, o = math.rad(math.min(90, raised)), math.rad(out)
+            return math.sin(r) * math.sin(o), math.sin(r) * math.cos(o), math.cos(r)
+        end
+        local man, best, most = soldierLive.man, nil, nil
+        local x, y, z = way((man.raised or 35) + 50 * man.lying, man.out or 30)
+        for _, view in ipairs(views) do
+            local a, b, c = way(view.raised or 35, view.out or 30)
+            local near = a * x + b * y + c * z
+            if not most or near > most then best, most = view, near end
+        end
+        return best
+    end
     local function place(p, on)
         lg.push()
         lg.translate(h[1], h[2])
@@ -4215,7 +4260,10 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
                 add(at, extra.line and extra.name or nil, function()
                     if not from then return place(extra.piece, extra.on) end
                     local at = half == "Hand" and to or from
-                    drawPiece(extra.piece, at[1], at[2], math.atan2(to[2] - from[2], to[1] - from[1]) - math.pi / 2, 1, 1)
+                    limbSeen(side, half, from, to)
+                    if extra.views then drawPiece(viewOf(extra.views), at[1], at[2], math.rad(bodyAngle), 1, 1)
+                    else drawPiece(extra.piece, at[1], at[2], math.atan2(to[2] - from[2], to[1] - from[1]) - math.pi / 2, 1, 1) end
+                    soldierLive.man.raised, soldierLive.man.out = nil, nil
                 end)
             end
         end
@@ -9658,6 +9706,32 @@ function P.items(read, folder, layout, detail, drawn)
     return items
 end
 
+-- Parts of his own on a joined sheet, beside the engine's pieces: own = { satchel = { x, y, w, h, joint x, joint y, on = "torso",
+-- order = 34 } } in parts.lua, with poses and line as data-poses and data-line in a drawing (script_live.lua). One that shows another
+-- side when its limb moves, as a shoulder plate does, is a list of such boxes, each with raised and out: how far the limb is raised
+-- and where it points in that view. The nearest is drawn, turned with his body and not with the limb.
+-- cut(name, box): the pixels of a box.
+function P.own(layout, detail, cut)
+    local out, names = {}, {}
+    for name, part in pairs(type(layout.own) == "table" and layout.own or {}) do
+        if type(name) == "string" and type(part) == "table" and type(part.on) == "string" then names[#names + 1] = name end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local part, pieces = layout.own[name], {}
+        local many = type(part[1]) == "table"
+        for _, box in ipairs(many and part or { part }) do
+            local pixels = #box >= 6 and cut(name, box)
+            local piece = pixels and P.makePiece(pixels, box, false, detail)
+            if piece then piece.raised, piece.out, pieces[#pieces + 1] = tonumber(box.raised), tonumber(box.out), piece end
+        end
+        if pieces[1] then
+            out[#out + 1] = { name = name, on = part.on, order = tonumber(part.order), poses = part.poses, line = part.line ~= false, piece = pieces[1], views = many and pieces or nil }
+        end
+    end
+    return out
+end
+
 -- line and lineColor in parts.lua: the dark line round a joined man, to match men drawn in another way.
 function P.line(layout)
     local width, hex = tonumber(layout.line), type(layout.lineColor) == "string" and layout.lineColor:match("^#?(%x%x%x%x%x%x)$")
@@ -9687,6 +9761,13 @@ function P.load(modId, folder)
         print("[modularSoldiers] " .. modId .. ": could not read " .. folder .. "/parts.png")
         sheet = nil
     end
+    local function cut(_, box)
+        local x, y, w, h = box[1] * detail, box[2] * detail, box[3] * detail, box[4] * detail
+        if not sheet or x + w > sheet:getWidth() or y + h > sheet:getHeight() then return nil end
+        local pixels = love.image.newImageData(w, h)
+        pixels:paste(sheet, 0, 0, x, y, w, h)
+        return pixels
+    end
     -- parts.svg: the drawing itself, worked out anew for every pose (script_live.lua). What it lacks comes from parts.png.
     local file = readFile(modId, folder .. "/parts.svg")
     local drawn = file and soldierLive.read(file:getString())
@@ -9700,23 +9781,23 @@ function P.load(modId, folder)
                 count = count + 1
             end
         elseif box then
-            local x, y, w, h = box[1] * detail, box[2] * detail, box[3] * detail, box[4] * detail
             local single = readFile(modId, folder .. "/" .. name .. ".png")
             local pixels
             if single then
                 local ok, data = pcall(love.image.newImageData, single)
                 if ok then pixels = data end
-            elseif sheet and x + w <= sheet:getWidth() and y + h <= sheet:getHeight() then
-                pixels = love.image.newImageData(w, h)
-                pixels:paste(sheet, 0, 0, x, y, w, h)
-            end
+            else pixels = cut(name, box) end
             local includesBoot = not separateBoots and (name == "shinLeft" or name == "shinRight")
             pieces[name] = pixels and P.makePiece(pixels, box, includesBoot, detail) or nil
             if pieces[name] then count = count + 1 end
         end
     end
+    local extras = drawn and soldierLive.extras(drawn) or {}
+    for _, part in ipairs(P.own(layout, detail, cut)) do
+        if not (drawn and drawn.pieces[part.name]) then extras[#extras + 1] = part end
+    end
     return pieces, count, detail, layout.joined and (layout.shoulderPads and "pads" or true) or false,
-        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, drawn and soldierLive.extras(drawn)
+        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, extras[1] and extras or nil
 end
 
 -- Where the arms are joined, when the sheet says so: { left = { x, y }, right = { x, y } } from the middle of his head.

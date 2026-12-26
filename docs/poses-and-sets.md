@@ -125,12 +125,12 @@ The first is a soldier of his own. He is drawn over the unit `unit` and has its 
 unit's soldiers arrive as him. Without `share` your own code [puts him in battle](in-battle.md). The second is a new look
 for one of the game's units, like `modularSoldiers.reskin`.
 
-`share` needs QuarterMaster 3.3.0 or later and `"soldier_events"` in the `qm_features` of your `mod.json`. Add
+`share` needs QuarterMaster 4.0.0 or later and `"soldier_events"` in the `qm_features` of your `mod.json`. Add
 `"mod_files"` there as well, and the pictures are also found when your mod is a zip.
 
 ## In QM Engine
 
-Open your mod in QM Engine (QuarterMaster 3.3.0 or later) and turn on **Soldier editor** under Mod > Plugins. Your
+Open your mod in QM Engine (QuarterMaster 4.0.0 or later) and turn on **Soldier editor** under Mod > Plugins. Your
 soldiers are then listed in the Outline, and New has one more thing to make. The editor has five views:
 
 - **Drawing**, for a drawn man: his pieces as shapes with points, folds and colours, each beside the bent limb, the man in

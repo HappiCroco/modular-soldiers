@@ -58,6 +58,7 @@ local function pickAt(from) -- what begins there, or first after it
     local c = current()
     for _, t in ipairs(c.things) do if t.node.from >= from then s.thing, s.point = t.node.number, nil return end end
 end
+local function numbers(name) return soldierSvg.numbers(doc.live[name] and doc.live[name].at["data-values"]) end
 local function put(inner, run) return doc:draw(s.piece, inner, run and run .. " " .. s.piece .. " " .. (s.thing or "")) end
 local function change(edits, run) put(E.apply(current().inner, edits), run) end
 
@@ -164,7 +165,7 @@ local perPixel = 2e-6 -- seconds
 local function render(region)
     local c = current()
     local name, now = s.piece, love.timer.getTime()
-    local key = table.concat({ s.bend, tostring(s.lying) }, " ")
+    local key = table.concat({ s.bend, tostring(s.lying), doc.live[name] and doc.live[name].at["data-values"] or "" }, " ")
     local moved = seen.name ~= name or seen.x ~= region[1] or seen.y ~= region[2] or seen.w ~= region[3] or seen.h ~= region[4] or seen.z ~= cam.z
     local other = seen.inner ~= c.inner or seen.key ~= key or seen.name ~= name
     if moved or other then seen.since = seen.wants == c.inner .. key .. cam.z .. region[1] .. region[2] and seen.since or now seen.wants = c.inner .. key .. cam.z .. region[1] .. region[2] end
@@ -176,7 +177,7 @@ local function render(region)
     local most = (still and 0.3 or 0.02) / perPixel
     if w * h * k * k > most then k = math.sqrt(most / (w * h)) end
     local tree = soldierSvg.piece(doc.shared .. c.inner)
-    soldierSvg.live({ bend = s.bend, lying = s.lying and 1 or 0, side = name:find("Right$") and -1 or 1 })
+    soldierSvg.live({ bend = s.bend, lying = s.lying and 1 or 0, side = name:find("Right$") and -1 or 1 }, (numbers(name)))
     local C = soldierSvg.canvas(region[1], region[2], w, h, k)
     soldierSvg.draw(C, tree)
     local pixels = soldierSvg.pixels(C)
@@ -207,7 +208,9 @@ end
 local function drawPiece(r)
     cam.r = r
     local name, box = s.piece, doc.data.boxes[s.piece]
+    soldierSvg.live(nil, (numbers(name)))
     local x0, y0, x1, y1 = soldierSvg.bounds(soldierSvg.piece(doc.shared .. current().inner))
+    soldierSvg.live()
     if not cam.free then -- fitted once: the view holds still while something in it is dragged
         cam:show(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4)
         cam.free = true
@@ -333,11 +336,12 @@ local function thumb(name)
     if it and it.inner == inner and it.doc == doc or thumbs.busy then return it and it.doc == doc and it or nil end
     thumbs.busy = true
     local tree = soldierSvg.piece(doc.shared .. inner)
+    soldierSvg.live(nil, (numbers(name)))
     local x0, y0, x1, y1 = soldierSvg.bounds(tree)
     local z = U.px(70) / math.max(x1 - x0, y1 - y0, 1)
-    soldierSvg.live()
     local C = soldierSvg.canvas(x0, y0, x1 - x0, y1 - y0, z)
     soldierSvg.draw(C, tree)
+    soldierSvg.live()
     if it and it.image then it.image:release() end
     thumbs[name] = { inner = inner, doc = doc, image = lg.newImage(soldierSvg.pixels(C)) }
     return thumbs[name]
@@ -491,7 +495,7 @@ local function across() -- the same drawing for the limb of the other side
     return other, function()
         local open = drawing().pieces[other].open
         local at = doc.live[name].at
-        for _, k in ipairs({ "data-folds", "data-point" }) do open = E.tag(open, k, at[k]) end
+        for _, k in ipairs({ "data-folds", "data-point", "data-squeeze" }) do open = E.tag(open, k, at[k]) end
         doc:draw(other, E.mirror(current().inner, name, other), nil, open)
     end
 end
@@ -746,8 +750,11 @@ end
 local function live(value) -- a formula somebody typed, or nil and what is wrong with it
     if value == "" then return false end
     if not value:find("{", 1, true) then value = "{" .. value .. "}" end
+    local own, names = numbers(s.piece)
+    soldierSvg.live(nil, own)
     local ok, _, wrong = pcall(soldierSvg.fill, value)
-    if not ok or wrong then return nil, "That formula can't be worked out. Values: bend, short, turn, side, lying, head. Functions: min, max, abs, floor, sqrt, sin, cos, clamp, ramp." end
+    soldierSvg.live()
+    if not ok or wrong then return nil, "That formula can't be worked out. Values: bend, short, turn, side, lying, head, raised, out" .. (names[1] and ", and its own: " .. table.concat(names, ", ") or "") .. ". Functions: min, max, abs, floor, sqrt, sin, cos, clamp, ramp." end
     return value
 end
 
@@ -836,6 +843,16 @@ local function piecePanel(p)
             end)
         end
         p:check("lined", "Dark line round it", at["data-line"] ~= "none", function(v) openTag({ ["data-line"] = not v and "none" or false }) end)
+        local own, names = numbers(name)
+        if names[1] then p:head("Its shape") end
+        for _, it in ipairs(names) do
+            p:number("own " .. it, it:sub(1, 1):upper() .. it:sub(2):gsub("_", " "), own[it], bound(function(_, v)
+                own[it] = v
+                local list = {}
+                for i, n in ipairs(names) do list[i] = n .. ":" .. E.number(own[n]) end
+                doc:draw(name, E.plain(current().inner, own), "own " .. it .. name, E.tag(drawing().pieces[name].open, "data-values", table.concat(list, " ")))
+            end), { step = math.abs(own[it]) < 3 and 0.05 or 0.5, low = -200, high = 200, tip = "A number of its own that its shapes are worked out from, in every pose" })
+        end
         p:buttons({ { "drop", "Take it off him", function() s.piece, s.thing = nil, nil doc:dropPiece(name) end } })
     else
         local n, first = P.used(name)

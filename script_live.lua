@@ -41,7 +41,7 @@ end
 
 -- The piece alone, in its box, as a sheet has it.
 function L.pixels(p, detail, values)
-    V.live(values)
+    V.live(values, p.own)
     local C = V.canvas(-p.ax, -p.ay, p.w, p.h, detail)
     V.draw(C, p.live)
     return V.pixels(C)
@@ -119,11 +119,12 @@ local function show(image, ix, iy, k)
     lg.push()
     lg.origin()
     lg.setColor(1, 1, 1, 1)
-    lg.draw(image[1], (ix + image[2]) / k, (iy + image[3]) / k)
+    lg.draw(image[1], (ix + image[2]) / k, (iy + image[3]) / k, 0, 1 / k, 1 / k)
     lg.pop()
 end
-local function picture(C, k)
-    local image = lg.newImage(V.pixels(C), { dpiscale = k })
+local function picture(C)
+    -- without a dpiscale: LOVE rounds a picture's size to whole units, and one of 61 pixels at 2 would be stretched to 62
+    local image = lg.newImage(V.pixels(C), { dpiscale = 1 })
     image:setFilter("nearest", "nearest") -- its pixels are the ones it is drawn on
     return { image, C.x, C.y }
 end
@@ -143,8 +144,9 @@ function L.draw(p, more, warp)
     v.turn = math.deg(math.atan2(m[2], m[1]))
     local tree = p.live
     local plain = flat(p)
-    local key = (plain and "flat " .. table.concat(plain, " ") or "") .. idOf(tree) .. " " .. matKey(m) .. k .. (warp and warp.key or "") .. valuesKey(tree, v)
+    local key = (plain and "flat " .. table.concat(plain, " ") or "") .. idOf(tree) .. " " .. matKey(m) .. k .. (warp and warp.key or "") .. valuesKey(tree, v) .. (p.values or "")
     local it = keep(key, function()
+        V.live(v, p.own)
         local x0, y0, x1, y1 = V.bounds(tree)
         local a0, b0, a1, b1 = 1e9, 1e9, -1e9, -1e9
         for i = 0, warp and 24 or 3 do
@@ -155,7 +157,6 @@ function L.draw(p, more, warp)
         end
         a0, b0 = floor(a0) - 1, floor(b0) - 1
         local C = V.canvas(a0, b0, ceil(a1) + 1 - a0, ceil(b1) + 1 - b0, 1)
-        V.live(v)
         if warp then
             V.draw(C, tree, { q, 0, 0, q, 0, 0 }, { flat = plain, bend = function(x, y)
                 x, y = warp.f(x / q, y / q)
@@ -167,7 +168,7 @@ function L.draw(p, more, warp)
                 return x * q, y * q
             end })
         else V.draw(C, tree, m, { flat = plain }) end
-        return { images = { picture(C, k) } }
+        return { images = { picture(C) } }
     end)
     show(it.images[1], ix, iy, k)
 end
@@ -492,7 +493,7 @@ local function masked(it, box, f)
             out.r[i], out.g[i], out.b[i], out.a[i] = C.r[j] * s, C.g[j] * s, C.b[j] * s, a * c
         end
     end
-    return picture(out, it.k)
+    return picture(out)
 end
 
 local function halfKey(h)
@@ -513,7 +514,7 @@ local function limb(o, key, more)
     local out = o.outward or it.u
     local what = o.only or o.grown and ("grown %s %.2f %.2f"):format(tostring(o.grown), out[1], out[2]) or "whole"
     if it.images[what] == nil then
-        if what == "whole" then it.images.whole = picture(it.C, k)
+        if what == "whole" then it.images.whole = picture(it.C)
         elseif what == "lower" then it.images.lower = masked(it, { 0, 0, it.C.w, it.C.h }, it.farShare)
         elseif what == "end" then
             local w, far = it.w, it.lb - 0.6
@@ -611,6 +612,7 @@ end
 --   <g id="satchel" data-on="torso" data-order="34" data-poses="upright hunched" transform="..."> ... </g>
 -- data-on: torso, head, or leftArm, leftForearm, leftHand, leftThigh, leftShin and the same for right. The group's own place on
 -- the sheet is the joint of that part. data-order: script_rig.lua's R.ORDER. data-line="none": no dark line round it.
+-- data-values="size:1 skirt:11": numbers of its own that its sums can use, and the editor shows.
 function L.extras(doc)
     local out
     for _, name in ipairs(doc.order) do
@@ -620,7 +622,7 @@ function L.extras(doc)
         if tree and #tree > 0 then
             out = out or {}
             out[#out + 1] = { name = name, on = on, order = tonumber(drawn.at["data-order"]), poses = drawn.at["data-poses"], line = drawn.at["data-line"] ~= "none",
-                piece = { live = tree, name = name, ax = 0, ay = 0 } }
+                piece = { live = tree, name = name, ax = 0, ay = 0, own = (V.numbers(drawn.at["data-values"])), values = drawn.at["data-values"] } }
         end
     end
     return out

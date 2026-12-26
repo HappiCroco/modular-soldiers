@@ -330,13 +330,14 @@ local function each(points, fn) return (points:gsub("([-+]?[%d.]+[eE]?[-+]?%d*)[
 function E.shift(text, thing, dx, dy)
     local edits = {}
     local function go(node, x, y)
-        local t = node.at.transform
-        if t then
+        local t, live = node.at.transform, node.at["data-transform"]
+        local function further(t)
             local a, b, rest = t:match("^%s*translate%(%s*([-+%d.eE]+)[%s,]+([-+%d.eE]+)%s*%)(.*)$")
-            local now
-            if a then now = ("translate(%s %s)%s"):format(n2(tonumber(a) + x), n2(tonumber(b) + y), rest) else now = ("translate(%s %s) %s"):format(n2(x), n2(y), t) end
-            edits[#edits + 1] = E.set(text, node, { transform = now })
-        elseif node.tag == "path" then edits[#edits + 1] = E.set(text, node, { d = E.moved(node.at.d or "", x, y), ["data-d"] = node.at["data-d"] })
+            if a then return ("translate(%s %s)%s"):format(n2(tonumber(a) + x), n2(tonumber(b) + y), rest) end
+            return ("translate(%s %s) %s"):format(n2(x), n2(y), t)
+        end
+        if t or live or node.at["data-d"] then edits[#edits + 1] = E.set(text, node, { transform = further(t or ""), ["data-transform"] = live and further(live) })
+        elseif node.tag == "path" then edits[#edits + 1] = E.set(text, node, { d = E.moved(node.at.d or "", x, y) })
         elseif PLACES[node.tag] then
             local new = {}
             for i, name in ipairs(PLACES[node.tag]) do new[name] = n2(num(node.at[name]) + (i % 2 == 1 and x or y)) end
@@ -352,6 +353,25 @@ function E.moved(d, x, y)
     local path = E.path(d)
     for _, c in ipairs(path) do for i = 2, #c do c[i] = c[i] + (i % 2 == 0 and x or y) end end
     return E.text(path)
+end
+
+-- What is worked out for each pose, as it is in the usual one, goes into the plain attributes too: other programs show those, and
+-- the mouse finds things by them.
+function E.plain(text, own)
+    local root, edits = E.open(text), {}
+    V.live(nil, own)
+    for _, node in ipairs(root.nodes) do
+        local new = {}
+        for _, name in ipairs({ "d", "transform" }) do
+            local live = node.at["data-" .. name]
+            local now, wrong
+            if live then now, wrong = V.fill(live) end
+            if now and not wrong then new[name] = now end
+        end
+        if next(new) then edits[#edits + 1] = E.set(text, node, new) end
+    end
+    V.live()
+    return E.apply(text, edits)
 end
 
 -- The same drawing seen in a mirror (x becomes -x), with names of its own.

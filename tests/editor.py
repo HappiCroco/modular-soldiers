@@ -112,6 +112,28 @@ try:
     assert re.search(r"idle = \{ helmet = \{ 5\b", read("poses.lua")), read("poses.lua")
     assert "marsh_guard" in open(os.path.join(mod, "qm", "soldiers.lua"), encoding="utf-8").read()
 
+    # A part of his own with a number its shape is worked out from: a field for it, and all of it moves when it is nudged.
+    with open(os.path.join(mod, "soldiers", "marsh_guard", "parts.svg"), encoding="utf-8", newline="") as f:
+        text = f.read()
+    plate = ('<g id="plate" data-on="leftArm" data-values="skirt:8" transform="translate(300 300)"><g data-name="shell" transform="translate(1 0)" data-transform="translate({out / 30} 0)">'
+             '<path d="M-5 0H5V8H-5Z" data-d="M-5 0H5V{skirt}H-5Z" fill="#336699"/></g></g>')
+    with open(os.path.join(mod, "soldiers", "marsh_guard", "parts.svg"), "w", encoding="utf-8", newline="") as f:
+        f.write(text.replace("</svg>", plate + "</svg>"))
+    q.on("Drawing")
+    q.on("plate")
+    q.on("Skirt", 21)
+    q.on("Shell")
+    q.until(lambda: q.row("Its code"), "the shell")
+    q.tell("key", key="right", down=True)
+    q.until(lambda: "0.2" in str((q.row("SVG") or (0, {}))[1].get("value")), "the nudge")
+    q.done.clear()
+    q.tell("save", turn=3)
+    q.until(lambda: "saved" in q.done, "the save with the plate")
+    now = re.search(r'<g id="plate".*?</g></g>', read("parts.svg"), re.S).group()
+    assert 'data-values="skirt:21"' in now and 'd="M-5 0H5V21H-5Z" data-d="M-5 0H5V{skirt}H-5Z"' in now, now
+    assert 'transform="translate(1.2 0)" data-transform="translate(0.2 0) translate({out / 30} 0)"' in now, now
+    q.done.clear()
+
     # Live mode: he stops between two frames, and what he looks like there becomes a pose between them.
     q.on("Sets")
     q.on("Speed", 5)
