@@ -36,7 +36,10 @@ local function where(name)
             kit.images[id] = setmetatable({ image = lg.newImage(flat, { dpiscale = doc.detail }) }, { __index = piece })
         end
     end
-    for _, extra in ipairs(doc.kit.extras or {}) do live[extra.piece] = { colour(extra.name) } end
+    kit.extras = {} -- the painted ones of his own aren't pieces one can pick
+    for _, extra in ipairs(doc.kit.extras or {}) do
+        if rawget(extra.piece, "live") then live[extra.piece], kit.extras[#kit.extras + 1] = { colour(extra.name) }, extra end
+    end
     if next(live) then soldierLive.flat = function(p) return live[p] end end
     local ok, pixels = pcall(soldierRig.bakePixels, kit, pose)
     soldierLive.flat = nil

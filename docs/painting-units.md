@@ -137,6 +137,38 @@ that has shown all of its poses, instead of 2.
 
 A unit drawn in code, without a sheet, gets the same with `soldierKits.myUnit.detail = 2`.
 
+### Parts of his own: a backpack, shoulder plates
+
+Since 0.10.0 a joined sheet (below) can have pieces the game's soldiers don't have. Paint one anywhere on `parts.png` where nothing
+else lies, and name its box under `own` in `parts.lua`, beside `pieces`:
+
+```lua
+own = {
+  backpack = { 10, 900, 58, 28, 29, 37, on = "torso", order = 36 },
+},
+```
+
+The numbers are those of any piece: x, y, width, height, and the joint it hangs on, inside the box. The joint may lie outside of
+it: a backpack is painted behind the neck, and the neck is its joint. `on`, `order`, `poses` and `line = false` are the same as in
+[a drawing](live-soldiers.md#parts-of-his-own).
+
+A shoulder plate looks different with every arm: with the arm down you see its top, with the arm raised its side. Paint it
+several times, and say for which arm each one is:
+
+```lua
+own = {
+  padLeft = { on = "leftArm", order = 32,
+    { 10, 940, 29, 35, 21, 15, raised = 20, out = 30 },
+    { 49, 940, 33, 35, 22, 15, raised = 80, out = 30 },
+    { 92, 940, 33, 33, 22, 18, raised = 40, out = 105 },
+  },
+},
+```
+
+`raised` is how far the arm is raised, 0 hanging down and 90 level. `out` is where it points: 0 straight ahead, 90 to his outside,
+180 back. The mod takes the nearest one. Paint each as you see it from above while his body faces down, with the shoulder joint on
+the red cross: it turns with his body, not with the arm. Three views do for a start, eight cover all of the game's poses well.
+
 ### Joined: limbs that flow into each other
 
 On an ordinary sheet every piece has its own dark outline, so a line crosses each elbow, knee and wrist. Since 0.10.0

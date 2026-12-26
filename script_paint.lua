@@ -142,6 +142,32 @@ function P.items(read, folder, layout, detail, drawn)
     return items
 end
 
+-- Parts of his own on a joined sheet, beside the engine's pieces: own = { satchel = { x, y, w, h, joint x, joint y, on = "torso",
+-- order = 34 } } in parts.lua, with poses and line as data-poses and data-line in a drawing (script_live.lua). One that shows another
+-- side when its limb moves, as a shoulder plate does, is a list of such boxes, each with raised and out: how far the limb is raised
+-- and where it points in that view. The nearest is drawn, turned with his body and not with the limb.
+-- cut(name, box): the pixels of a box.
+function P.own(layout, detail, cut)
+    local out, names = {}, {}
+    for name, part in pairs(type(layout.own) == "table" and layout.own or {}) do
+        if type(name) == "string" and type(part) == "table" and type(part.on) == "string" then names[#names + 1] = name end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local part, pieces = layout.own[name], {}
+        local many = type(part[1]) == "table"
+        for _, box in ipairs(many and part or { part }) do
+            local pixels = #box >= 6 and cut(name, box)
+            local piece = pixels and P.makePiece(pixels, box, false, detail)
+            if piece then piece.raised, piece.out, pieces[#pieces + 1] = tonumber(box.raised), tonumber(box.out), piece end
+        end
+        if pieces[1] then
+            out[#out + 1] = { name = name, on = part.on, order = tonumber(part.order), poses = part.poses, line = part.line ~= false, piece = pieces[1], views = many and pieces or nil }
+        end
+    end
+    return out
+end
+
 -- line and lineColor in parts.lua: the dark line round a joined man, to match men drawn in another way.
 function P.line(layout)
     local width, hex = tonumber(layout.line), type(layout.lineColor) == "string" and layout.lineColor:match("^#?(%x%x%x%x%x%x)$")
@@ -171,6 +197,13 @@ function P.load(modId, folder)
         print("[modularSoldiers] " .. modId .. ": could not read " .. folder .. "/parts.png")
         sheet = nil
     end
+    local function cut(_, box)
+        local x, y, w, h = box[1] * detail, box[2] * detail, box[3] * detail, box[4] * detail
+        if not sheet or x + w > sheet:getWidth() or y + h > sheet:getHeight() then return nil end
+        local pixels = love.image.newImageData(w, h)
+        pixels:paste(sheet, 0, 0, x, y, w, h)
+        return pixels
+    end
     -- parts.svg: the drawing itself, worked out anew for every pose (script_live.lua). What it lacks comes from parts.png.
     local file = readFile(modId, folder .. "/parts.svg")
     local drawn = file and soldierLive.read(file:getString())
@@ -184,23 +217,23 @@ function P.load(modId, folder)
                 count = count + 1
             end
         elseif box then
-            local x, y, w, h = box[1] * detail, box[2] * detail, box[3] * detail, box[4] * detail
             local single = readFile(modId, folder .. "/" .. name .. ".png")
             local pixels
             if single then
                 local ok, data = pcall(love.image.newImageData, single)
                 if ok then pixels = data end
-            elseif sheet and x + w <= sheet:getWidth() and y + h <= sheet:getHeight() then
-                pixels = love.image.newImageData(w, h)
-                pixels:paste(sheet, 0, 0, x, y, w, h)
-            end
+            else pixels = cut(name, box) end
             local includesBoot = not separateBoots and (name == "shinLeft" or name == "shinRight")
             pieces[name] = pixels and P.makePiece(pixels, box, includesBoot, detail) or nil
             if pieces[name] then count = count + 1 end
         end
     end
+    local extras = drawn and soldierLive.extras(drawn) or {}
+    for _, part in ipairs(P.own(layout, detail, cut)) do
+        if not (drawn and drawn.pieces[part.name]) then extras[#extras + 1] = part end
+    end
     return pieces, count, detail, layout.joined and (layout.shoulderPads and "pads" or true) or false,
-        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, drawn and soldierLive.extras(drawn)
+        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, extras[1] and extras or nil
 end
 
 -- Where the arms are joined, when the sheet says so: { left = { x, y }, right = { x, y } } from the middle of his head.

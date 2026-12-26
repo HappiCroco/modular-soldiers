@@ -289,6 +289,48 @@ local function checkLimbSeen()
     assert(not soldierLive.man.raised, "and nothing else is told so")
 end
 
+-- Parts of his own on a sheet: the view that is nearest to his arm is drawn, turned with his body, and a single box as it is.
+local function checkViews()
+    local kit = modularSoldiers.newUnit({ name = "views", base = "axis" })
+    local sheet = love.image.newImageData(240, 120)
+    local function box(x, r, g, b) for px = x * 2, x * 2 + 39 do for py = 0, 19 do sheet:setPixel(px, py, r, g, b, 1) end end end -- 20 wide, 10 high, at detail 2
+    box(0, 1, 0, 0) box(30, 0, 1, 0) box(60, 0, 0, 1)
+    local own = [[own = {
+        pad = { on = "leftArm", order = 50, line = false, { 0, 0, 20, 10, 10, 5, raised = 20, out = 0 }, { 30, 0, 20, 10, 10, 5, raised = 80, out = 90 } },
+        tank = { 60, 0, 20, 10, 10, 30, on = "torso", order = 51, line = false }, gone = { 500, 0, 20, 10, 10, 5, on = "torso" }, broken = 7,
+    }, pieces =]]
+    modLibrary = { readModFile = function(_, rel)
+        local name = rel:match("[^/]+$")
+        if name == "parts.png" then return love.filesystem.newFileData(sheet:encode("png"):getString(), rel) end
+        local f = io.open(REPO .. "templates/live/" .. name, "rb")
+        if not f then return nil end
+        local text = f:read("*a")
+        f:close()
+        return love.filesystem.newFileData(name == "parts.lua" and text:gsub("pieces =", own, 1) or text, rel)
+    end }
+    assert(modularSoldiers.paint("views", "test", "templates/live") > 0 and #kit.extras == 2, "two parts, and the two that aren't any are left out")
+    local s, long = kit.shoulders.left, kit.images.upperArmLeft.by - kit.images.upperArmLeft.ay
+    local function seen(raised, out, turned) -- how wide and high each colour is
+        local far, w = long * math.sin(math.rad(raised)), math.rad(out)
+        local e = { s[1] - math.sin(w) * far, s[2] + math.cos(w) * far }
+        if turned then e = { -(s[2] + math.cos(w) * far), s[1] - math.sin(w) * far } end
+        local pixels = soldierRig.bakePixels(kit, { helmet = { 0, 0, turned and 90 or 0 }, body = { angle = turned and 90 or 0 }, size = { 160, 160 },
+            left = { elbow = e, hand = { e[1], e[2] + 9 }, exact = true, grip = {} }, right = { elbow = { 0, 10 }, hand = { 0, 30 }, exact = true, grip = {} } })
+        local box = {}
+        pixels:mapPixel(function(x, y, r, g, b, a)
+            local c = a > 0.9 and (r > 0.9 and g + b < 0.1 and "red" or g > 0.9 and r + b < 0.1 and "green" or b > 0.9 and r + g < 0.1 and "blue")
+            if c then local q = box[c] or { x, y, x, y } box[c] = { math.min(q[1], x), math.min(q[2], y), math.max(q[3], x), math.max(q[4], y) } end
+            return r, g, b, a
+        end)
+        return function(c) return box[c] and ("%dx%d"):format((box[c][3] - box[c][1]) / kit.detail + 0.6, (box[c][4] - box[c][2]) / kit.detail + 0.6) end
+    end
+    local down, up, turned = seen(25, 10), seen(75, 80), seen(75, 80, true)
+    assert(down("red") and not down("green") and up("green") and not up("red"), "each arm has its own view")
+    local function near(size, w, h) local a, b = size:match("(%d+)x(%d+)") return math.abs(a - w) <= 2 and math.abs(b - h) <= 2 end
+    assert(near(up("green"), 20, 10) and near(turned("green"), 10, 20), "it turns with his body: " .. up("green") .. ", " .. turned("green"))
+    assert(near(down("blue"), 20, 10), "a single box is drawn as it is")
+end
+
 -- A part's own numbers: its sums use them, its box grows with them, and the next piece knows nothing of them.
 local function checkNumbers()
     local V = soldierSvg
@@ -314,7 +356,7 @@ local function run(case)
     if case == "painted" then checkSheets() end
     if case == "edges" then checkEdges() end
     if case == "sets" then return checkSets(), print("PASS sets") end
-    if case == "drawn" then return checkDrawn(), checkLimbSeen(), checkNumbers(), print("PASS drawn") end
+    if case == "drawn" then return checkDrawn(), checkLimbSeen(), checkNumbers(), checkViews(), print("PASS drawn") end
     local variants = { s[4] }
     for _, v in ipairs(s[5] or {}) do variants[#variants + 1] = v end
     for _, v in ipairs(variants) do

@@ -2350,7 +2350,7 @@ end
 -- What lies over what in a joined man, from below to above. pose.order puts one of them elsewhere, e.g.
 -- { leftArm = 35 } for an arm over his back. leftForearm and rightForearm are there only when they are asked for, or when
 -- the hand holds his helmet: the forearm and its hand once more, over what is below them.
--- Pieces of his own that hang on a part of him (data-on in parts.svg) join the list with their own number.
+-- Pieces of his own that hang on a part of him (data-on in parts.svg, own in parts.lua) join the list with their own number.
 R.ORDER = { under = 0, legs = 10, body = 15, mid = 16, leftArm = 20, rightArm = 20, torso = 30, extra = 34, shouldered = 38, head = 40, forearm = 45, top = 60 }
 
 -- What lies over what: { torso = 30, head = 40, leftArm = 20, ... } for this pose, extra parts too. leftForearm and
@@ -2393,6 +2393,21 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
         local dx, dy = rotate(to[1] - from[1], to[2] - from[2], -bodyAngle)
         soldierLive.man.raised = math.deg(math.asin(math.min(1, math.sqrt(dx * dx + dy * dy) / math.max(1, p.by - p.ay))))
         soldierLive.man.out = math.deg(math.atan2(side == "left" and -dx or dx, dy))
+    end
+    -- Of the painted views of a part the one whose limb points most nearly the same way. Lying on his belly he is tipped forwards.
+    local function viewOf(views)
+        local function way(raised, out)
+            local r, o = math.rad(math.min(90, raised)), math.rad(out)
+            return math.sin(r) * math.sin(o), math.sin(r) * math.cos(o), math.cos(r)
+        end
+        local man, best, most = soldierLive.man, nil, nil
+        local x, y, z = way((man.raised or 35) + 50 * man.lying, man.out or 30)
+        for _, view in ipairs(views) do
+            local a, b, c = way(view.raised or 35, view.out or 30)
+            local near = a * x + b * y + c * z
+            if not most or near > most then best, most = view, near end
+        end
+        return best
     end
     local function place(p, on)
         lg.push()
@@ -2460,7 +2475,8 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
                     if not from then return place(extra.piece, extra.on) end
                     local at = half == "Hand" and to or from
                     limbSeen(side, half, from, to)
-                    drawPiece(extra.piece, at[1], at[2], math.atan2(to[2] - from[2], to[1] - from[1]) - math.pi / 2, 1, 1)
+                    if extra.views then drawPiece(viewOf(extra.views), at[1], at[2], math.rad(bodyAngle), 1, 1)
+                    else drawPiece(extra.piece, at[1], at[2], math.atan2(to[2] - from[2], to[1] - from[1]) - math.pi / 2, 1, 1) end
                     soldierLive.man.raised, soldierLive.man.out = nil, nil
                 end)
             end

@@ -228,6 +228,12 @@ function D.folder(project, folder, used)
     if source and not doc.rest then doc.rest = love.image.newImageData(1, 1) end
     doc.boots = not (layout.separateBoots or layout.pieces.bootDown or layout.pieces.bootSide)
     doc.sheet = read(at .. "parts.png") ~= nil
+    doc.own = modularSoldiers.painted.own(layout, detail, function(_, box)
+        local pixels = love.image.newImageData(box[3] * detail, box[4] * detail)
+        pixels:paste(doc.rest, 0, 0, box[1] * detail, box[2] * detail, box[3] * detail, box[4] * detail)
+        return pixels
+    end)
+    kit.extras = doc.own
     doc:readDrawing(read(at .. "parts.svg"))
     local drawn = doc.data.drawing and doc.data.drawing.pieces or {}
     for _, name in ipairs(modularSoldiers.painted.PIECES) do
@@ -315,7 +321,8 @@ function D:redraw()
         extras.order[i], extras.pieces[name] = name, now
     end
     if extra then
-        self.kit.extras = soldierLive.extras(extras)
+        self.kit.extras = soldierLive.extras(extras) or {}
+        for _, part in ipairs(self.own) do if not drawing.pieces[part.name] then table.insert(self.kit.extras, part) end end
         self.held = soldierLive.items(extras, soldierProps.NAMES) -- the things he holds that are drawn for him
     end
 end
