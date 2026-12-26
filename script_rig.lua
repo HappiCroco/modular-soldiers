@@ -1784,6 +1784,12 @@ local function rotate(x, y, deg)
     return x * c - y * s, x * s + y * c
 end
 
+-- The fallen man lies on his back and is seen from the front. A joined sheet with deadHead and deadChest has him put together out of
+-- pieces like every other pose: deadHips, his arms and legs, boots and hands. What isn't there as a piece of its own (deadThighLeft
+-- and so on) is the one he wears standing. A sheet with nothing but `dead` shows that picture.
+-- From his neck, where the joints of chest and hips lie: a sheet can say otherwise, fallen = { shoulder = { 14, 6 }, waist = 33 }.
+R.FALLEN = { shoulder = { 12.6, 8 }, waist = 30, upper = 13, fore = 15 } -- upper, fore: how long his arm is from the front
+
 local function poseKit(kit, pose)
     -- kit.proneEdges: outline colours that replace the kit's when he lies
     -- flat (pose.legs). The Wehrmacht's prone and pinned frames are drawn
@@ -1839,6 +1845,22 @@ local function drawHead(kit)
 end
 
 -- ---------------------------------------------------------
+-- see R.FALLEN
+local isJoined
+local function isFallen(kit, pose)
+    return pose.dead and pose.helmet and piece(kit, "deadHead") and piece(kit, "deadChest") and isJoined(kit) and true or false
+end
+R.isFallen = isFallen
+local function fallenAt(kit, name) return kit.fallen and kit.fallen[name] or R.FALLEN[name] end
+-- a limb's half: of the fallen man, where he has one of his own
+local function halfOf(kit, name, side, dead)
+    if dead then
+        local p, mirror = sidePiece(kit, "dead" .. name:sub(1, 1):upper() .. name:sub(2), side)
+        if p then return p, mirror end
+    end
+    return sidePiece(kit, name, side)
+end
+
 -- A joined sheet (joined = true in its parts.lua): the pieces are painted without a line round them, and the rig
 -- puts them together before it draws one. Shoulders, arms and hands are one shape, and so are hip, leg and boot: each
 -- piece fades in over the one it grows out of. Hands turn with the forearm and come out of the sleeve, feet out of the
@@ -1847,13 +1869,14 @@ end
 R.JOINED = { "head", "torso", "torsoCrouch", "torsoProne", "handFist", "bootDown", "bootSide" }
 R.LINE = 1.5 -- the dark line round him, in the frame's pixels
 local LINE_COLOR = { 0.045, 0.048, 0.06 }
-local lineWidth, lineColor = R.LINE, LINE_COLOR -- of the man being drawn: his sheet's own line, if it names one
+local lineWidth, lineColor, hemWidth = R.LINE, LINE_COLOR, nil -- of the man being drawn: his sheet's own line, if it names one
 local function useLine(kit)
+    hemWidth = kit.line and kit.line.hems
     lineWidth, lineColor = kit.line and kit.line.width or R.LINE, kit.line and kit.line.color or LINE_COLOR
 end
-local lineShader, innerShader, nearShader, sewnShader, spare, depth = nil, nil, nil, nil, {}, 0
+local lineShader, innerShader, nearShader, sewnShader, overShader, spare, depth = nil, nil, nil, nil, nil, {}, 0
 
-local function isJoined(kit)
+function isJoined(kit)
     if not kit.joined then return false end
     for _, name in ipairs(R.JOINED) do if not piece(kit, name) then return false end end
     return sidePiece(kit, "upperArm", "left") and sidePiece(kit, "forearm", "left")
@@ -1874,7 +1897,8 @@ end
 -- near: { x, y, r, from, way }: only what lies in that circle is wanted, and with `from` only what lies past that point, seen
 -- in the direction `way`
 -- sewn: a sleeve on his own body. No line where the body only shows as a rim beyond it, and what lies between two parts of the
--- sleeve, deep in the crook, is all dark.
+-- sleeve, deep in the crook, is all dark. sewn = "over": the end of a sleeve or a trouser leg; its line is only on what lies under it, a hand
+-- or a boot, since beyond that is the line round the whole of him.
 local function outlined(width, strength, draw, near, sewn)
     lineShader = lineShader or lg.newShader([[
         vec4 effect(vec4 color, Image image, vec2 at, vec2 screen) {
@@ -1916,6 +1940,15 @@ local function outlined(width, strength, draw, near, sewn)
         nearShader:send("cut", near.from and 1 or 0)
     end
     local body
+    if sewn == "over" then
+        overShader = overShader or lg.newShader([[
+            extern Image group, body;
+            vec4 effect(vec4 color, Image image, vec2 at, vec2 screen) {
+                vec4 line = Texel(image, at);
+                float own = Texel(group, at).a;
+                return line * color * smoothstep(0.4, 0.9, (line.a - own) / max(0.02, 1.0 - own)) * smoothstep(0.3, 0.9, Texel(body, at).a);
+            }]])
+    end
     if sewn and depth > 0 then
         sewnShader = sewnShader or lg.newShader([[
             extern Image group, body;
@@ -1983,11 +2016,11 @@ local function outlined(width, strength, draw, near, sewn)
     lg.origin()
     lg.setBlendMode("alpha", "premultiplied")
     lg.setColor(strength, strength, strength, strength)
-    local inside = near and nearShader or body and sewnShader or depth > 2 and innerShader
+    local inside = near and nearShader or body and (sewn == "over" and overShader or sewnShader) or depth > 2 and innerShader
     if inside then inside:send("group", group); lg.setShader(inside) end
     if body then
-        sewnShader:send("body", body)
-        sewnShader:send("unit", { 1 / group:getWidth(), 1 / group:getHeight() })
+        inside:send("body", body)
+        if inside == sewnShader then sewnShader:send("unit", { 1 / group:getWidth(), 1 / group:getHeight() }) end
     end
     lg.draw(line)
     lg.setShader()
@@ -2038,8 +2071,38 @@ local function limbHalves(o)
         return { p = p, c = c, near = near, length = length, scale = scale, wide = wide }
     end
     local upper, lower = half(o.upper, la, o.upperWidth), half(o.lower, lb, o.lowerWidth)
-    local atJoint = (upper.wide(o.upper.by, 0) + lower.wide(lower.near, -lb)) / 2
     local atRoot = upper.wide(upper.near + 1, -la)
+    -- each side by itself, as it is painted: a sleeve may be fuller outside than in the crook. 1: outside, 2: in the crook
+    local function outer(ux, uy, mirror) return (uy * -qx + ux * qy) * (mirror and -1 or 1) > 0 end -- is that the painted right side?
+    upper.right, lower.right = outer(ax, ay, o.upperMirror), outer(bx, by, o.lowerMirror)
+    local function reaches(it, y, t, right)
+        local l, r = rowEdges(it.p, y)
+        return math.max(0.5, (right and r or -l) * it.scale(t))
+    end
+    local atJoint = {}
+    for i, out in ipairs({ true, false }) do
+        atJoint[i] = (reaches(upper, o.upper.by, 0, upper.right == out) + reaches(lower, lower.near, -lb, lower.right == out)) / 2
+    end
+    -- and shortly before and behind the joint it stands out a little, as in a drawing (script_live.lua: straight). swell: how far, by how
+    -- far away from the joint; at the joint itself that is `edge`, a share of the round
+    local round = atJoint[1]
+    local bow, swell, edge = math.max(2.5, math.min(8, round * turn * 0.6, la * 0.45, lb * 0.45)), {}, 0
+    if turn > 0.05 then
+        for i = 0, 16 do
+            local l = bow * (i / 16 - 1)
+            local s = (l + bow) / (2 * bow)
+            local a = turn * s * s * (3 - 2 * s)
+            swell[#swell + 1] = { l * math.cos(a) + round * math.sin(a), round * math.cos(a) - l * math.sin(a) - round }
+        end
+    end
+    local function swollen(l) -- l: before the joint, below 0
+        for i = 2, #swell do
+            local p, q = swell[i - 1], swell[i]
+            if l >= p[1] and l <= q[1] then return math.max(0, p[2] + (q[2] - p[2]) * (l - p[1]) / math.max(0.001, q[1] - p[1])) end
+        end
+        return 0
+    end
+    edge = swollen(0) / round
 
     limbShader = limbShader or lg.newShader([[
         varying vec2 at;
@@ -2048,7 +2111,8 @@ local function limbHalves(o)
         #endif
         #ifdef PIXEL
         extern vec2 joint, across, crook, root, along, outward;
-        extern float radius, rootRadius, turn, far, grown, point, fold, seam;
+        extern float radius, rootRadius, turn, far, grown, point, fold, seam, inkWide, edge;
+        extern vec3 inkColor;
         extern vec2 capAway;
         float line(float d, float w) { return exp(-d * d / (w * w)); }
         vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen) {
@@ -2060,7 +2124,7 @@ local function limbHalves(o)
             // past the joint a half ends in a round, a little pointed where the bone lies under the cloth
             if (dot(v, capAway) > 0.0) {
                 float k = smoothstep(cos(turn / 2.0), 1.0, -m / reach);
-                paint.a *= 1.0 - smoothstep(-0.25, 0.25, reach - radius * (1.0 + point * bent * k));
+                paint.a *= 1.0 - smoothstep(-0.25, 0.25, reach - radius * (1.0 + point * bent * k + edge * (1.0 - k) * smoothstep(0.0, 0.3, -m / reach)));
             }
             vec2 s = at - root;
             if (far < 0.5 && dot(s, along) < 0.0) paint.a *= 1.0 - smoothstep(-0.25, 0.25, length(s) - rootRadius);
@@ -2092,13 +2156,21 @@ local function limbHalves(o)
                 dark += seam * line(g - 1.8, 0.45);
             }
             paint.rgb = mix(paint.rgb * (1.0 - min(0.8, dark)), vec3(1.0), light * 0.6);
+            if (inkWide > 0.0 && bent > 0.02) { // the fold as one line of ink, longer the more it is bent
+                float from = min(radius / max(0.2, cos(turn / 2.0)), radius * 1.5) + 1.0, to = radius * (0.7 - 1.05 * bent);
+                float t = (from - m) / max(0.5, from - to), off = d + 0.42 * radius * bent * t * t + 0.24 * radius * t * (1.0 - t);
+                float past = max(0.0, max(-t, t - 1.0)) * (from - to);
+                paint.rgb = mix(paint.rgb, inkColor * paint.a / max(0.001, paint.a), 1.0 - smoothstep(inkWide / 2.0 - 0.25, inkWide / 2.0 + 0.25, sqrt(off * off + past * past)));
+            }
             return paint;
         }
         #endif]])
     local before = lg.getShader()
     lg.setShader(limbShader)
-    for name, value in pairs({ joint = J, across = { nx, ny }, crook = { qx, qy }, root = A, along = { ax, ay }, outward = o.outward or { ax, ay },
-        radius = atJoint, rootRadius = atRoot, turn = turn, grown = o.grown == "over" and 2 or o.grown and 1 or 0, point = R.JOINT_POINT, fold = R.JOINT_FOLD, seam = R.JOINT_SEAM }) do
+    local ink, thick = (o.upper.crease or ""):match("^#?(%x%x%x%x%x%x)%s*([%d.]*)")
+    local ir, ig, ib = R.hex(ink or "000000")
+    for name, value in pairs({ inkWide = ink and (tonumber(thick) or R.LINE) or 0, inkColor = { ir, ig, ib }, joint = J, across = { nx, ny }, crook = { qx, qy }, root = A, along = { ax, ay }, outward = o.outward or { ax, ay },
+        radius = round, edge = edge, rootRadius = atRoot, turn = turn, grown = o.grown == "over" and 2 or o.grown and 1 or 0, point = R.JOINT_POINT * (o.upper.point or 1), fold = R.JOINT_FOLD * (o.upper.folds or 1), seam = R.JOINT_SEAM * math.min(1, o.upper.folds or 1) }) do
         if limbShader:hasUniform(name) then limbShader:send(name, value) end
     end
     lg.setColor(1, 1, 1, 1)
@@ -2117,19 +2189,34 @@ local function limbHalves(o)
             if t > 0 then y = isFar and p.by + t or p.by + t * 0.45 end
             if t < -it.length then y = it.near + (t + it.length) * 0.45 end
             y = math.max(0.5, math.min(h - 0.5, y))
-            local own = it.wide(y, t)
-            if not isFar and t > 0 or isFar and t < -it.length then target = atJoint
-            elseif not isFar and t < -it.length then target = atRoot
-            else -- both halves are as wide as each other where they meet
-                local s = math.max(0, 1 - (isFar and t + it.length or -t) / 7)
-                target = own + ((isFar and atJoint - it.wide(it.near, -it.length) or atJoint - it.wide(p.by, 0)) * s * s * (3 - 2 * s))
+            local function share(right) -- how much wider than painted
+                local own, joint = reaches(it, y, t, right), atJoint[it.right == right and 1 or 2]
+                if not isFar and t > 0 or isFar and t < -it.length then target = joint
+                elseif not isFar and t < -it.length then target, own = atRoot, math.max(0.5, it.wide(y, t))
+                else -- both halves are as wide as each other where they meet
+                    local s = math.max(0, 1 - (isFar and t + it.length or -t) / 7)
+                    target = own + (joint - (isFar and reaches(it, it.near, -it.length, right) or reaches(it, p.by, 0, right))) * s * s * (3 - 2 * s)
+                end
+                return it.scale(t) * math.max(0.6, math.min(1.7, target / own))
             end
-            local k = it.scale(t) * math.max(0.6, math.min(1.7, target / math.max(0.5, own)))
             local l, r = rowEdges(p, y)
             local side1, side2 = math.max(-p.ax, l - 1), math.min(w - p.ax, r + 1)
-            local x1, x2 = side1 * k, side2 * k
+            local x1, x2 = side1 * share(false), side2 * share(true)
             if mirror then x1, x2 = -x1, -x2 end
             local px, py = ex + ux * t, ey + uy * t
+            local before = isFar and -(t + it.length) or t
+            local more = swollen(math.min(0, before))
+            if more > 0 then -- the edge outside, away from the crook
+                local out = uy * -qx + ux * qy
+                if x1 * out > x2 * out then x1 = x1 + (x1 > 0 and more or -more) else x2 = x2 + (x2 > 0 and more or -more) end
+            end
+            local ux, uy = ux, uy
+            if isFar and o.hem and t > -4 then -- the end of a sleeve goes half of the way with the hand, script_live.lua: HEM
+                local s = math.min(1, (t + 4) / 5)
+                local a = o.hem / 2 * s * s * (3 - 2 * s)
+                ux, uy = ux * math.cos(a) - uy * math.sin(a), ux * math.sin(a) + uy * math.cos(a)
+                px, py = ex + ux * t, ey + uy * t
+            end
             vertices[#vertices + 1] = { px + uy * x1, py - ux * x1, (side1 + p.ax) / w, y / h, 1, 1, 1, 1 }
             vertices[#vertices + 1] = { px + uy * x2, py - ux * x2, (side2 + p.ax) / w, y / h, 1, 1, 1, 1 }
         end
@@ -2149,17 +2236,21 @@ local function limbHalves(o)
     lg.setShader(before)
 end
 
-local function joinedLeg(kit, leg, side)
-    local mode = leg.toe or (side == "left" and -1 or "down")
-    local thigh, mirrorT = sidePiece(kit, "thigh", side)
-    local shin, mirrorS = sidePiece(kit, "shin", side)
+local function joinedLeg(kit, leg, side, dead)
+    local mode = leg.toe or (side == "left" and -1 or dead and 1 or "down")
+    local thigh, mirrorT = halfOf(kit, "thigh", side, dead)
+    local shin, mirrorS = halfOf(kit, "shin", side, dead)
     local L, F, K = kit.leg, leg.foot, leg.knee
     local dx, dy = F[1] - K[1], F[2] - K[2]
     local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
     local A = { F[1] - dx / len * L.bootRy * 0.5, F[2] - dy / len * L.bootRy * 0.5 }
     local angle = math.atan2(dy, dx) - math.pi / 2
     outlined(0.7, 0.8, function()
-        if mode == "down" then
+        local boot, mirrorB = nil, nil
+        if dead then boot, mirrorB = sidePiece(kit, "deadBoot", side) end
+        if boot then -- painted as it lies at the end of a shin that runs down, which is what 58 means
+            drawPiece(boot, F[1], F[2], angle + math.rad(((leg.footAngle or 58) - 58) * -mode), mirrorB and -1 or 1, 1)
+        elseif mode == "down" then
             drawPiece(piece(kit, "bootDown"), A[1], A[2], angle, leg.toeSide or (side == "right" and -1 or 1), 1)
         else
             drawSideBoot(piece(kit, "bootSide"), A, angle, mode, leg.footAngle or L.footAngle or 58)
@@ -2171,11 +2262,12 @@ local function joinedLeg(kit, leg, side)
         outlined(0.6, 0.9, function() drawLimb(shin, K, F, mirrorS) end) -- the shin plate's edge
         return
     end
+    local wide = leg.wide or {} -- as for an arm: at the hip, the knee and the hem
     local function trouser(only)
         limbHalves({ from = leg.hip, joint = K, to = F, upper = thigh, lower = shin, upperMirror = mirrorT, lowerMirror = mirrorS,
-            upperWidth = { 1, 1 }, lowerWidth = { 1, 1 }, only = only, side = side })
+            upperWidth = { wide[1] or 1, wide[2] or 1 }, lowerWidth = { wide[2] or 1, wide[3] or 1 }, only = only, side = side })
     end
-    outlined(0.7, 0.85, function() trouser("end") end) -- the hem's edge, over the ankle
+    outlined(hemWidth or 0.7, hemWidth and 1 or 0.85, function() trouser("end") end, nil, hemWidth and "over") -- the hem's edge, over the ankle
     trouser()
 end
 
@@ -2241,31 +2333,103 @@ end
 -- Every hand is painted as the one on the left of the picture: fingers to +y, thumb to +x, the wrist to -y.
 R.GUARD = 7 -- units: how far an elbow guard reaches past the joint
 R.WRIST = 6.5 -- how far short of the hand's joint the sleeve ends
+-- A hand whose wrist stays in the sleeve: what is behind the wrist's joint goes on along the forearm, however the hand is
+-- turned, and is no wider than the sleeve's end. bend: the hand against the forearm. inside: half of the sleeve's width there.
+-- short: it begins at the sleeve's end, where the shoulder's seam cuts the sleeve open and the wrist in it would show.
+local function handOnWrist(p, x, y, angle, sx, back, bend, inside, short)
+    local stub = 0
+    if p.edges then
+        for row = -back - 4, -back - 1, 0.5 do
+            local l, r = rowEdges(p, p.ay + row)
+            stub = math.max(stub, -l, r)
+        end
+    end
+    local slim = stub > 0 and math.max(0.5, math.min(1, inside / stub)) or 1
+    if slim > 0.98 and math.abs(bend) < 0.04 and not short then return drawPiece(p, x, y, angle, sx, 1) end
+    local function share(v) local t = math.max(0, math.min(1, (1.5 - back - v) / 3)) return t * t * (3 - 2 * t) end -- 0 in the hand, 1 in the sleeve
+    local first = short and -back - 0.5 or -1e9
+    local function turned(u, v, way)
+        if v < first then if way > 0 then v = first else return 1e4, 1e4 end end
+        local s = share(v)
+        local a = -bend * sx * s * way
+        local c, n = math.cos(a), math.sin(a)
+        if way > 0 then u = u * (1 + (slim - 1) * s) end
+        v = v + back
+        u, v = c * u - n * v, n * u + c * v - back
+        return way > 0 and u or u / (1 + (slim - 1) * s), v
+    end
+    if rawget(p, "live") then
+        lg.push()
+        lg.translate(x, y)
+        lg.rotate(angle)
+        lg.scale(sx, 1)
+        soldierLive.draw(p, nil, { key = (" w%.2f %.2f %.2f %s "):format(bend * sx, slim, back, short and "s" or ""), f = function(u, v) return turned(u, v, 1) end, back = function(u, v) return turned(u, v, -1) end })
+        lg.pop()
+        return
+    end
+    local w, h = p.image:getDimensions()
+    local vertices, steps = {}, math.ceil(h / 1.5)
+    for i = 0, steps do
+        local l, r = 1e9, -1e9 -- only as wide as the hand is there: far out the rows would fold over each other
+        for near = i - 1, i + 1 do
+            local a, b = rowEdges(p, math.max(0.5, math.min(h - 0.5, h * near / steps)))
+            l, r = math.min(l, a), math.max(r, b)
+        end
+        l, r = math.max(-p.ax, l - 1), math.min(w - p.ax, r + 1)
+        for _, side in ipairs({ l, r }) do
+            local u, v = turned(side, h * i / steps - p.ay, 1)
+            vertices[#vertices + 1] = { u, v, (side + p.ax) / w, i / steps }
+        end
+    end
+    local mesh = lg.newMesh(vertices, "strip", "stream")
+    mesh:setTexture(p.image)
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(mesh, x, y, angle, sx, 1)
+    mesh:release()
+end
+
 -- grown: the second time, over the torso, where the sleeve is sewn to the shoulder; "over": and all of the arm lies there
+-- only: "lower", the forearm and the hand; "hand", that alone. arm.apart: the hand is drawn by itself, below
 local function joinedArm(kit, arm, grown, only)
     local a, S, E, H = kit.arm, arm.shoulder, arm.elbow, arm.hand
     local plates = kit.joined == "pads"
     local F = plates and arm.foreFrom or E
-    local upper, mirrorU = sidePiece(kit, "upperArm", arm.side)
-    local fore, mirrorF = sidePiece(kit, "forearm", arm.side)
+    local upper, mirrorU = halfOf(kit, "upperArm", arm.side, arm.dead)
+    local fore, mirrorF = halfOf(kit, "forearm", arm.side, arm.dead)
     local radii = arm.radii or { a.shoulderR, a.elbowR, a.wristR }
     local dx, dy = H[1] - F[1], H[2] - F[2]
     local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
-    local back = math.min(R.WRIST, len * 0.55)
+    local back = math.min(math.max(2, arm.cuff or R.WRIST), len * 0.55) -- cuff: the pose's own
     local toward = math.atan2(dy, dx) + wristBend(arm, math.atan2(dy, dx))
     local wrist = { H[1] - math.cos(toward) * back, H[2] - math.sin(toward) * back }
+    local hem = toward - math.atan2(wrist[2] - F[2], wrist[1] - F[1]) -- how far the hand is turned against the sleeve, which runs to the wrist
+    hem = (hem + math.pi) % (2 * math.pi) - math.pi
     local grip = arm.grip or {}
     local function width(k) return math.max(0.9, math.min(1.15, k)) end
     local near, far = { width(radii[1] / a.shoulderR), width(radii[2] / a.elbowR) }, { width((arm.foreR or radii[2]) / a.elbowR), width(radii[3] / a.wristR) }
+    if arm.wide then -- how wide this pose has the sleeve, against how it is painted: at the shoulder, the elbow and the cuff
+        local function share(i) return math.max(0.6, math.min(1.6, arm.wide[i] or 1)) end
+        near, far = { share(1), share(2) }, { share(2), share(3) }
+    end
     -- a hand the poses hide behind a launcher or flare: here it holds it
     local shown = not grip.hidden or arm.holding
-    if shown and grip.kind ~= "none" then
+    if shown and grip.kind ~= "none" and (only == "hand" or not arm.apart) then
         local images = kit.images
         local name = images[grip.hand] and grip.hand or images[R.HAND_DETAIL[grip.map]] and R.HAND_DETAIL[grip.map]
             or R.HAND_KIND[grip.map] or (grip.kind == "palm" and "handOpen") or grip.hidden and "handGrip" or "handFist"
-        drawPiece(images[name] or images.handFist, H[1], H[2], toward - math.pi / 2,
-            arm.side == "right" and -1 or 1, 1)
+        if arm.dead then -- from the front he may have hands of his own, one closed and one open
+            local front = (grip.kind == "palm" or R.HAND_KIND[grip.map] == "handOpen") and "deadPalm" or "deadFist"
+            if images[front] then name = front end
+        end
+        local inside = 99
+        for row = fore.by - 3, fore.by - 1 do
+            local l, r = rowEdges(fore, row)
+            inside = math.min(inside, -l, r)
+        end
+        handOnWrist(images[name] or images.handFist, H[1], H[2], toward - math.pi / 2, arm.side == "right" and -1 or 1, back,
+            hem, inside * far[2] - 0.4, grown and true)
     end
+    if only == "hand" then return end
     if plates then -- plates lie over each other: the upper arm with its elbow guard is the higher one
         outlined(0.6, 0.9, function() plateSleeve(fore, F, wrist, mirrorF, far[1], far[2], arm.side) end)
         outlined(0.6, 0.9, function() plateSleeve(upper, S, E, mirrorU, near[1], near[2], arm.side) end, only == "lower" and { E[1], E[2], R.GUARD } or nil)
@@ -2273,9 +2437,9 @@ local function joinedArm(kit, arm, grown, only)
     end
     local function sleeve(only)
         limbHalves({ from = S, joint = E, to = wrist, upper = upper, lower = fore, upperMirror = mirrorU, lowerMirror = mirrorF,
-            upperWidth = near, lowerWidth = far, outward = arm.outward, grown = grown, only = only, side = arm.side })
+            upperWidth = near, lowerWidth = far, outward = arm.outward, grown = grown, only = only, side = arm.side, hem = hem })
     end
-    outlined(0.7, 0.85, function() sleeve("end") end) -- the cuff's edge, over the wrist
+    outlined(hemWidth or 0.7, hemWidth and 1 or 0.85, function() sleeve("end") end, nil, hemWidth and "over") -- the cuff's edge, over the wrist
     sleeve(only)
 end
 
@@ -2301,9 +2465,14 @@ end
 -- The poses are made for the simple hands, which some things lie over. A joined man's hand closes round them, so there a
 -- prop may say in joined = { x, y, angle, hand =, layer = } where it is for him: with hand = "left" or "right" in that
 -- hand's own space (fingers to +y), so that it goes along wherever the arm does.
-local joinedPoses = setmetatable({}, { __mode = "k" })
+-- pose.stands: where his joints are as the game's own men have them, for a man of their build: one in plates, or whose arms start elsewhere,
+-- stands as the pose says. The elbows (settled) go over into natural ones (naturalElbow) when somebody moves a hand.
+local joinedPoses = { [true] = setmetatable({}, { __mode = "k" }), [false] = setmetatable({}, { __mode = "k" }) }
 function R.joinedPose(kit, pose)
     if not (pose and isJoined(kit)) then return pose end
+    local s = kit.shoulders
+    local usual = kit.joined ~= "pads" and math.abs(math.abs(s.left[1]) - 18) < 2.5 and math.abs(s.left[2] + 7) < 2.5
+    local joinedPoses = joinedPoses[usual]
     local as = joinedPoses[pose]
     if as then return as end
     as = pose
@@ -2327,6 +2496,16 @@ function R.joinedPose(kit, pose)
         end
     end
     if other then change("props", other) end
+    if pose.stands and usual then
+        local at = R.merge({}, pose.stands)
+        for _, side in ipairs({ "left", "right" }) do
+            local arm = at[side]
+            if arm then arm.settled, arm.elbow = { arm.hand[1], arm.hand[2], arm.elbow[1], arm.elbow[2] }, nil end
+            if not pose[side] then at[side] = nil end
+        end
+        for key, value in pairs(R.merge(as, at)) do change(key, value) end
+        as.stands = nil
+    end
     joinedPoses[pose] = as
     joinedPoses[as] = as
     return as
@@ -2349,9 +2528,16 @@ end
 
 -- What lies over what in a joined man, from below to above. pose.order puts one of them elsewhere, e.g.
 -- { leftArm = 35 } for an arm over his back. leftForearm and rightForearm are there only when they are asked for, or when
--- the hand holds his helmet: the forearm and its hand once more, over what is below them.
+-- the hand holds his helmet: the forearm and its hand once more, over what is below them. leftHand and rightHand too are only
+-- there when they are asked for: a hand by itself below its arm, under a thing that lies on it, or with the forearm above it.
+-- What he holds has names for the usual places, layer = "mid", or a number of its own: over = on his hands, under his head.
 -- Pieces of his own that hang on a part of him (data-on in parts.svg, own in parts.lua) join the list with their own number.
-R.ORDER = { under = 0, legs = 10, body = 15, mid = 16, leftArm = 20, rightArm = 20, torso = 30, extra = 34, shouldered = 38, head = 40, forearm = 45, top = 60 }
+R.ORDER = { under = 0, legs = 10, body = 15, mid = 16, leftArm = 20, rightArm = 20, torso = 30, extra = 34, over = 36, shouldered = 38, head = 40, forearm = 45, top = 60 }
+function R.levelOf(prop) -- where a thing he holds lies among them
+    local layer = prop.layer or "mid"
+    if type(layer) == "number" then return layer end
+    return layer == "mid" and prop[1] == "bazooka" and R.ORDER.shouldered or R.ORDER[layer] or R.ORDER.mid -- a tube on his shoulder
+end
 
 -- What lies over what: { torso = 30, head = 40, leftArm = 20, ... } for this pose, extra parts too. leftForearm and
 -- rightForearm are only there when the forearm lies higher than the rest of its arm.
@@ -2363,7 +2549,9 @@ local function layersOf(kit, pose, arms)
         local arm = arms[side]
         if arm then
             at[side .. "Arm"] = order[side .. "Arm"] or R.ORDER[side .. "Arm"]
-            local fore = order[side .. "Forearm"]
+            local fore, hand = order[side .. "Forearm"], order[side .. "Hand"]
+            at[side .. "Hand"] = hand
+            if not fore and hand and hand >= at[side .. "Arm"] then fore = hand end
             if not fore and side == pose.front and at[side .. "Arm"] < R.ORDER.head then -- the hand on his helmet
                 local dx, dy = arm.hand[1] - h[1], arm.hand[2] - h[2]
                 if dx * dx + dy * dy < 144 then fore = R.ORDER.forearm end
@@ -2371,25 +2559,28 @@ local function layersOf(kit, pose, arms)
             at[side .. "Forearm"] = fore
         end
     end
-    local back = pose.legs and "lying" or pose.gear and "hunched" or "upright"
+    local back = pose.dead and "fallen" or pose.legs and "lying" or pose.gear and "hunched" or "upright"
     for _, extra in ipairs(kit.extras or {}) do
-        if not extra.poses or extra.poses:find(back) then at[extra.name] = order[extra.name] or extra.order or R.ORDER.extra end
+        if not extra.poses and not pose.dead or extra.poses and extra.poses:find(back) then at[extra.name] = order[extra.name] or extra.order or R.ORDER.extra end -- from the front only what says so
     end
     return at
 end
 
-local function drawJoined(kit, pose, arms, bodyAngle, props)
+-- thing(p): draws one of the things he holds, unless this man has none of it
+local function drawJoined(kit, pose, arms, bodyAngle, thing)
     useLine(kit)
     local h, order, pads = pose.helmet, layersOf(kit, pose, arms), kit.joined == "pads"
-    if soldierLive then soldierLive.man = { lying = pose.legs and 1 or 0, head = (h[3] or bodyAngle) - bodyAngle } end
+    local dead = pose.dead
+    if soldierLive then soldierLive.man = { lying = pose.legs and not dead and 1 or 0, fallen = dead and 1 or 0, head = (h[3] or bodyAngle) - bodyAngle } end
     for side, arm in pairs(arms) do arm.outward = { rotate(side == "left" and -1 or 1, 0, bodyAngle) } end
     -- What a part of his own that hangs on a limb is told of it, so that it can be drawn as the hollow thing it is (a shoulder
     -- plate): how far the limb is raised, 0 hanging down and 90 level, by how much of its length one sees from above; and how far
     -- it points to his outside, 0 straight ahead, 90 sideways, 180 back.
     local function limbSeen(side, half, from, to)
         local name = side and ({ Arm = "upperArm", Forearm = "forearm", Thigh = "thigh", Shin = "shin" })[half]
-        local p = name and sidePiece(kit, name, side)
+        local p = name and halfOf(kit, name, side, dead)
         if not (p and p.by) then return end
+        if dead then soldierLive.man.raised, soldierLive.man.out = 90, 90 return end -- flung out, and from the front
         local dx, dy = rotate(to[1] - from[1], to[2] - from[2], -bodyAngle)
         soldierLive.man.raised = math.deg(math.asin(math.min(1, math.sqrt(dx * dx + dy * dy) / math.max(1, p.by - p.ay))))
         soldierLive.man.out = math.deg(math.atan2(side == "left" and -dx or dx, dy))
@@ -2412,7 +2603,12 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
     local function place(p, on)
         lg.push()
         lg.translate(h[1], h[2])
+        if on ~= "head" and pose.body then lg.translate(pose.body.x or 0, pose.body.y or 0) end
         lg.rotate(math.rad(on == "head" and h[3] or bodyAngle))
+        if on == "hips" then
+            lg.translate(0, fallenAt(kit, "waist"))
+            lg.rotate(math.rad(pose.waist or 0))
+        end
         -- the game mirrors some torsos; his badge and holster stay on their own side
         drawPiece(p, 0, 0, 0, on ~= "head" and p.mirrored == true and -1 or 1)
         lg.pop()
@@ -2421,24 +2617,31 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
     local layers = {}
     -- group: neighbours with the same one get one line round all of them; nil: no line. near: as outlined() has it.
     local function add(at, group, draw, near) layers[#layers + 1] = { at = at, n = #layers, group = group, draw = draw, near = near } end
-    add(R.ORDER.under, nil, function() props("under") end)
-    add(R.ORDER.body, nil, function() props("body") end)
-    add(R.ORDER.mid, nil, function() props("mid", false) end) -- what he holds in front of him
-    add(R.ORDER.shouldered, nil, function() props("mid", true) end) -- a tube on his shoulder
-    add(R.ORDER.top, nil, function() props("top") end)
+    for _, p in ipairs(pose.props or {}) do
+        local at = R.levelOf(p)
+        -- his hands are drawn over his body once more, so what lies higher than an arm has to come after that
+        if at > math.min(order.leftArm or order.torso, order.rightArm or order.torso) and at < order.torso + 0.6 then at = order.torso + 0.6 end
+        add(at, nil, function() thing(p) end)
+    end
     if pose.legs then
-        add(order.legs, "legs", function()
+        add(order.legs, dead and not pads and "man" or "legs", function()
             for _, side in ipairs({ "left", "right" }) do
-                if pose.legs[side] then joinedLeg(kit, pose.legs[side], side) end
+                if pose.legs[side] then joinedLeg(kit, pose.legs[side], side, dead) end
             end
         end)
     end
     local torso = order.torso
-    add(torso, pads and "torso" or "man", function() place(piece(kit, pose.legs and "torsoProne" or pose.gear and "torsoCrouch" or "torso"), "torso") end)
-    add(order.head, "head", function() place(piece(kit, "head"), "head") end)
+    local chest = dead and "deadChest" or pose.legs and "torsoProne" or pose.gear and "torsoCrouch" or "torso"
+    add(torso, pads and "torso" or "man", function() place(piece(kit, chest), "torso") end)
+    if dead and piece(kit, "deadHips") then add(torso, pads and "torso" or "man", function() place(piece(kit, "deadHips"), "hips") end) end -- his belt lies over his shirt
+    add(order.head, "head", function() place(piece(kit, dead and "deadHead" or "head"), "head") end)
     for _, side in ipairs({ "left", "right" }) do
         local arm = arms[side]
-        local at = order[side .. "Arm"]
+        local at, hand = order[side .. "Arm"], order[side .. "Hand"]
+        if arm and hand and hand < at then
+            arm.apart = true
+            add(hand, side .. "Hand", function() joinedArm(kit, arm, false, "hand") end)
+        end
         if arm and pads then add(at, at > torso and side or "arms", function() joinedArm(kit, arm) end)
         elseif arm then
             add(math.min(at, R.ORDER[side .. "Arm"], torso - 1), "man", function() joinedArm(kit, arm) end)
@@ -2454,7 +2657,7 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
             local la, lb = math.max(0.01, math.sqrt((E[1] - S[1]) ^ 2 + (E[2] - S[2]) ^ 2)), math.max(0.01, math.sqrt((H[1] - E[1]) ^ 2 + (H[2] - E[2]) ^ 2))
             local wx, wy = (E[1] - S[1]) / la + (H[1] - E[1]) / lb, (E[2] - S[2]) / la + (H[2] - E[2]) / lb
             local w = math.max(0.01, math.sqrt(wx * wx + wy * wy))
-            local round = pose.order and pose.order[side .. "Forearm"] and { E[1], E[2], 60 } or { h[1], h[2], 18 }
+            local round = pose.order and (pose.order[side .. "Forearm"] or pose.order[side .. "Hand"]) and { E[1], E[2], 60 } or { h[1], h[2], 18 }
             round.from, round.way = E, { wx / w, wy / w }
             add(fore, side .. "Forearm", function() joinedArm(kit, arm, false, "lower") end, not pads and round or nil)
         end
@@ -2468,7 +2671,7 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
             elseif (half == "Forearm" or half == "Hand") and arm then from, to = arm.elbow, arm.hand
             elseif half == "Thigh" and leg then from, to = leg.hip, leg.knee
             elseif half == "Shin" and leg then from, to = leg.knee, leg.foot end
-            if from or extra.on == "torso" or extra.on == "head" then
+            if from or extra.on == "torso" or extra.on == "head" or extra.on == "hips" and dead then
                 local at, own = order[extra.name], arm and order[side .. "Arm"]
                 if own and not pads and own <= torso and at >= own and at < torso + 0.6 then at = torso + 0.6 end -- over the sleeve that is sewn on
                 add(at, extra.line and extra.name or nil, function()
@@ -2549,33 +2752,71 @@ local function naturalElbow(arm, head, bodyAngle, more)
 end
 
 -- His arms as they are drawn in a pose.
+-- An arm seen from the front is as long as it is: the elbow is where both halves reach, on the side where the pose has it.
+local function frontElbow(kit, S, E, H)
+    local a, b = fallenAt(kit, "upper"), fallenAt(kit, "fore")
+    local dx, dy = H[1] - S[1], H[2] - S[2]
+    local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+    dx, dy = dx / d, dy / d
+    if d >= a + b then return { S[1] + dx * d * a / (a + b), S[2] + dy * d * a / (a + b) } end
+    d = math.max(d, math.abs(a - b) + 0.5)
+    local along = (a * a + d * d - b * b) / (2 * d)
+    local off = math.sqrt(math.max(0, a * a - along * along)) * (dx * (E[2] - S[2]) - dy * (E[1] - S[1]) >= 0 and 1 or -1)
+    return { S[1] + dx * along - dy * off, S[2] + dy * along + dx * off }
+end
+
+-- body = { angle, x, y }: x and y are how far his body lies from its usual place under his head, as when he pushes it forward.
 local function armsOf(kit, pose, bodyAngle)
     local h = pose.helmet
+    local outX, outY = isJoined(kit) and pose.body and pose.body.x or 0, isJoined(kit) and pose.body and pose.body.y or 0
+    local dead = isFallen(kit, pose)
     local bandSide = not pose.hideArmband and (pose.bandSide or kit.arm.bandSide)
     local arms = {}
     for _, side in ipairs({ "left", "right" }) do
         local p = pose[side]
         if p then
-            local sx, sy = rotate(kit.shoulders[side][1], kit.shoulders[side][2], bodyAngle)
+            local at = kit.shoulders[side]
+            if dead then
+                local from = fallenAt(kit, "shoulder")
+                at = { side == "left" and -from[1] or from[1], from[2] }
+            end
+            local sx, sy = rotate(at[1], at[2], bodyAngle)
             -- p.shoulder (sprite px) moves where the arm starts, e.g. lower under the
             -- torso when only the forearm should show
             arms[side] = {
                 shoulder = p.shoulder or { h[1] + sx, h[2] + sy }, elbow = p.elbow, mid = p.mid, hand = p.hand,
-                grip = p.grip, handAngle = p.handAngle, tone = p.tone, radii = p.radii, foreFrom = p.foreFrom,
+                grip = p.grip, handAngle = p.handAngle, tone = p.tone, radii = p.radii, wide = p.wide, cuff = p.cuff, foreFrom = p.foreFrom,
                 foreR = p.foreR, crease = p.crease, sleeve = p.sleeve, foreTop = p.foreTop,
                 upperTone = p.upperTone, oneShape = p.oneShape, upperTop = p.upperTop, sleeveShape = p.sleeveShape,
-                holding = pose.props ~= nil, edge = pose.armEdge, band = kit.colors.armband and side == bandSide, side = side, prone = pose.legs ~= nil,
+                dead = dead, holding = pose.props ~= nil, edge = pose.armEdge, band = kit.colors.armband and side == bandSide, side = side, prone = pose.legs ~= nil,
             }
             if isJoined(kit) and p.elbow and p.hand then
                 -- a pose may move the shoulder of an ordinary arm; a joined one grows out of the torso's own
                 local arm = arms[side]
-                arm.shoulder = { h[1] + sx, h[2] + sy }
+                arm.shoulder = { h[1] + outX + sx, h[2] + outY + sy }
                 local rx, ry = arm.hand[1] - arm.shoulder[1], arm.hand[2] - arm.shoulder[2]
                 local reach = math.max(0.1, math.sqrt(rx * rx + ry * ry))
-                if reach < 8 then -- his hand on his own shoulder (pinCover): no arm folds that far
+                if reach < 8 and not dead then -- his hand on his own shoulder (pinCover): no arm folds that far
                     arm.hand = { arm.shoulder[1] + rx / reach * 14, arm.shoulder[2] + ry / reach * 14 }
                 end
-                if not p.exact then arm.elbow = naturalElbow(arm, h, bodyAngle, kit.joined == "pads" and R.PLATED or 0) end -- exact: the pose means its elbow
+                if not p.exact then -- exact: the pose means its elbow
+                    local function natural(of)
+                        if dead then return frontElbow(kit, of.shoulder, p.elbow, of.hand) end
+                        return naturalElbow(of, h, bodyAngle, kit.joined == "pads" and R.PLATED or 0)
+                    end
+                    arm.elbow = natural(arm)
+                    -- where hand and elbow are in the game's own pose. Moved from there, the arm goes over into its natural place
+                    local s = not (dead and kit.fallen and kit.fallen.shoulder) and p.settled
+                    local moved = s and math.sqrt((arm.hand[1] - s[1]) ^ 2 + (arm.hand[2] - s[2]) ^ 2) / 8 or 1
+                    if moved < 0.01 then arm.elbow = { s[3], s[4] }
+                    elseif moved < 1 then
+                        local there = {}
+                        for k, v in pairs(arm) do there[k] = v end
+                        there.hand, there.elbow = { s[1], s[2] }, p.elbow
+                        local usual = natural(there)
+                        arm.elbow = { arm.elbow[1] + (s[3] - usual[1]) * (1 - moved), arm.elbow[2] + (s[4] - usual[2]) * (1 - moved) }
+                    end
+                end
                 arm.foreFrom, arm.foreTop, arm.wrist = nil, nil, p.wrist
             end
         end
@@ -2585,13 +2826,13 @@ end
 
 -- What lies over what in a pose, for the editor (layersOf). nil for men who aren't joined.
 function R.layers(kit, pose)
-    if not (isJoined(kit) and pose and pose.helmet) then return nil end
+    if not (isJoined(kit) and pose and pose.helmet) or pose.dead and not isFallen(kit, pose) then return nil end
     return layersOf(kit, pose, armsOf(kit, pose, pose.body and pose.body.angle or 0))
 end
 -- Where the joints of a joined man's arms really are, for the pose editor: { left = { shoulder, elbow, hand, wrist }, ... },
 -- wrist: how far the hand is bent, turn: which way its fingers point (0: +y), in degrees. nil for men who are drawn as their pose says.
 function R.bones(kit, pose)
-    if not (isJoined(kit) and pose and pose.helmet) then return nil end
+    if not (isJoined(kit) and pose and pose.helmet) or pose.dead and not isFallen(kit, pose) then return nil end
     local out = {}
     for side, arm in pairs(armsOf(kit, pose, pose.body and pose.body.angle or 0)) do
         if arm.elbow and arm.hand then
@@ -2607,28 +2848,31 @@ function R.draw(kit, pose)
     local h = pose.helmet
     local bodyAngle = pose.body and pose.body.angle or 0
     local arms = armsOf(kit, pose, bodyAngle)
-    local function props(layer, shouldered) -- shouldered: only (or, false: all but) a tube over his shoulder
-        if not (pose.props and soldierProps) then return end
-        for _, p in ipairs(pose.props) do
-            -- p.kit: only for that kit (e.g. the allied handset vs the German radio)
-            -- (a kit's family counts too: the commando carries the US handset)
-            local family = soldierPoses and soldierPoses.FAMILY and soldierPoses.FAMILY[kit.name]
-            if itemShown(kit, p) and (p.layer or "mid") == layer and (shouldered == nil or shouldered == (p[1] == "bazooka")) and (not p.kit or p.kit == kit.name or p.kit == family) then
-                -- A held prop uses the hand's position and angle as its origin.
-                local arm = p.hand and arms[p.hand]
-                if arm then
-                    lg.push()
-                    lg.translate(arm.hand[1], arm.hand[2])
-                    lg.rotate(isJoined(kit) and arm.elbow and jointTurn(arm) - math.pi / 2 or math.rad(handDegrees(arm)))
-                    drawItem(kit, p)
-                    lg.pop()
-                elseif not p.hand then
-                    drawItem(kit, p)
-                end
-            end
+    local function thing(p)
+        -- p.kit: only for that kit (e.g. the allied handset vs the German radio)
+        -- (a kit's family counts too: the commando carries the US handset)
+        local family = soldierPoses and soldierPoses.FAMILY and soldierPoses.FAMILY[kit.name]
+        if not (soldierProps and itemShown(kit, p) and (not p.kit or p.kit == kit.name or p.kit == family)) then return end
+        -- A held prop uses the hand's position and angle as its origin.
+        local arm = p.hand and arms[p.hand]
+        if arm then
+            lg.push()
+            lg.translate(arm.hand[1], arm.hand[2])
+            lg.rotate(isJoined(kit) and arm.elbow and jointTurn(arm) - math.pi / 2 or math.rad(handDegrees(arm)))
+            drawItem(kit, p)
+            lg.pop()
+        elseif not p.hand then
+            drawItem(kit, p)
         end
     end
-    if isJoined(kit) then return drawJoined(kit, pose, arms, bodyAngle, props) end
+    if isJoined(kit) then return drawJoined(kit, pose, arms, bodyAngle, thing) end
+    local function props(layer) -- he has four places for them; a number, or "over", is the nearest of these
+        for _, p in ipairs(pose.props or {}) do
+            local at = p.layer or "mid"
+            if type(at) == "number" then at = at < R.ORDER.body and "under" or at < R.ORDER.mid and "body" or at < R.ORDER.torso and "mid" or "top" end
+            if (at == "over" and "top" or at) == layer then thing(p) end
+        end
+    end
     props("under")
     -- A painted torso (script_paint.lua) stands in for the whole body group:
     -- the torso and the gear on his back, in the version for this pose
@@ -2748,7 +2992,8 @@ function R.bakePixels(kit, pose)
     -- The game's tight crops can cut through raised arms, knees and fingertips
     -- (up to 7 pixels past the frame; tests/engineTest edges checks them all).
     -- The game anchors frames at their centre, so pad equally on both sides.
-    if not pose.dead then w, h = w + 16, h + 16 end
+    local whole = pose.dead and not isFallen(kit, pose) -- the fallen man as one picture
+    if not whole then w, h = w + 16, h + 16 end
     -- those crops fit the game's own men; a painted one may carry skis or wear a cloak
     if not pose.dead and kit.images then w, h = math.max(w, R.SIZE + 16), math.max(h, R.SIZE + 16) end
     -- multisampled so shape edges blend like the game's soft-edged art
@@ -2772,14 +3017,14 @@ function R.bakePixels(kit, pose)
     -- then report)
     -- pose.dead: the front-view dead body (script_dead.lua), not top-down
     local ok2, err
-    if pose.dead and piece(kit, "dead") then
+    if whole and piece(kit, "dead") then
         -- a painted body on the ground (script_paint.lua), centred
         local body = piece(kit, "dead")
         ok2, err = pcall(function()
             useLine(kit)
             if kit.joined then R.outlined(lineWidth, 1, function() drawPiece(body, 0, 0) end) else drawPiece(body, 0, 0) end
         end)
-    elseif pose.dead and soldierDead then
+    elseif whole and soldierDead then
         ok2, err = pcall(soldierDead.draw, kit, pose)
     else
         ok2, err = pcall(R.draw, kit, pose)

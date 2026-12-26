@@ -332,6 +332,132 @@ local function checkViews()
     assert(near(down("blue"), 20, 10), "a single box is drawn as it is")
 end
 
+-- Hands and things: each has a layer of its own, a wrist stays in its sleeve however the hand is turned, an inked fold comes with the
+-- bend, and an arm stands as the game's until its hand is moved.
+local function checkHands()
+    local kit = modularSoldiers.newUnit({ name = "layers", base = "allied" })
+    modLibrary = { readModFile = function(_, rel)
+        local f = io.open(REPO .. "templates/live/" .. rel:match("[^/]+$"), "rb")
+        local text = f and f:read("*a")
+        if f then f:close() end
+        return text and love.filesystem.newFileData(text, rel)
+    end }
+    assert(modularSoldiers.paint("layers", "test", "templates/live") > 0)
+    local function square(name, r, g, b, w, h)
+        local pixels = love.image.newImageData(w * 2, h * 2)
+        pixels:mapPixel(function() return r, g, b, 1 end)
+        return modularSoldiers.painted.makePiece(pixels, { 0, 0, w, h, w / 2, 13 }, false, 2, name)
+    end
+    for name in pairs(kit.images) do if name:find("^hand") then kit.images[name] = square(name, 1, 0, 0, 12, 20) end end
+    local green = love.image.newImageData(40, 40)
+    green:mapPixel(function() return 0, 1, 0, 1 end)
+    kit.items = { paper = love.graphics.newImage(green, { dpiscale = 2 }) }
+    local function frame(more, thing, wrist)
+        local pose = { size = { 160, 160 }, helmet = { 0, -20, 0 }, body = { angle = 0 }, props = thing and { thing },
+            left = { hand = { -18, 0 }, elbow = { -20, -14 }, exact = true, grip = {} }, right = { hand = { 18, 30 }, elbow = { 18, 2 }, exact = true, grip = {}, wrist = wrist or 0 } }
+        for k, v in pairs(more or {}) do pose[k] = v end
+        return soldierRig.bakePixels(kit, pose)
+    end
+    local function at(pixels, x, y)
+        local r, g, b = pixels:getPixel(math.floor(pixels:getWidth() / 2 + x * 2), math.floor(pixels:getHeight() / 2 + y * 2))
+        return r > 0.8 and g < 0.2 and "hand" or g > 0.8 and r < 0.2 and "thing" or "else"
+    end
+    local function on(layer) return { "paper", 18, 33, 0, layer = layer } end
+    for _, c in ipairs({ { nil, "mid", "hand" }, { nil, "over", "thing" }, { nil, "top", "thing" }, { nil, 21, "thing" }, { nil, 19, "hand" }, { { rightHand = 15.5 }, "mid", "thing" }, { { rightHand = 15.5 }, 15, "hand" },
+        { { rightHand = 37 }, "over", "hand" } }) do
+        assert(at(frame({ order = c[1] }, on(c[2])), 18, 33) == c[3], ("a thing at %s, his hand at %s"):format(tostring(c[2]), tostring(c[1] and c[1].rightHand)))
+    end
+    assert(at(frame({ order = { rightHand = 15.5 } }, on("mid")), 18, 14) == "else", "and his sleeve still lies over it")
+
+    for _, wrist in ipairs({ -50, 0, 50 }) do -- the sleeve is 6 wide there, the painted wrist 12
+        local pixels, out = frame(nil, nil, wrist), 0
+        for y = 5, 19, 0.5 do for x = 4, 34, 0.5 do if at(pixels, x, y) == "hand" then out = out + 1 end end end
+        assert(out == 0, ("bent by %d, %d pixels of his wrist stick out of the sleeve"):format(wrist, out))
+    end
+
+    for _, wrist in ipairs({ -40, 40 }) do -- the sleeve's end turns along with the hand: it is longer on the side away from where that points
+        local pixels, turned = frame(nil, nil, wrist), math.rad(wrist)
+        local wx, wy = 18 + math.sin(turned) * 6.5, 30 - math.cos(turned) * 6.5
+        local function low(side)
+            for y = wy + 5, wy - 5, -0.25 do
+                local r, g, _, a = pixels:getPixel(math.floor(pixels:getWidth() / 2 + (wx + side * 2.5) * 2), math.floor(pixels:getHeight() / 2 + y * 2))
+                if a > 0.9 and r > 0.25 and g > 0.25 then return y end
+            end
+        end
+        local off = low(-1) - low(1)
+        assert(off * wrist < 0, ("bent by %d, the left side of the sleeve's end lies %.1f lower"):format(wrist, off))
+    end
+
+    kit.images.upperArmLeft.folds, kit.images.upperArmLeft.crease = 0, "0000ff 2"
+    local function inked(elbow, hand)
+        local n = 0
+        frame({ left = { elbow = elbow, hand = hand, exact = true, grip = {} } }):mapPixel(function(_, _, r, g, b, a) if b > 0.8 and r + g < 0.3 then n = n + 1 end return r, g, b, a end)
+        return n
+    end
+    assert(inked({ -40, -28 }, { -36, 2 }) > 20 and inked({ -18, -8 }, { -18, 14 }) == 0, "the fold is there when he bends his arm")
+
+    local usual = soldierRig.joinedPose(kit, soldierPoses.get("reload1", "allied"))
+    local function elbow(dx) local pose = soldierRig.merge(usual, { right = { hand = { usual.right.hand[1] + dx, usual.right.hand[2] } } }) return soldierRig.bones(kit, pose).right.elbow end
+    local s, a, b = usual.right.settled, elbow(0), elbow(20)
+    assert(math.abs(a[1] - s[3]) + math.abs(a[2] - s[4]) < 0.01 and b[1] - a[1] > 3, "the elbow is the game's, and comes along with a hand that is moved")
+end
+
+-- The fallen man out of pieces: his limbs go where the pose puts them, what he carries for the view from above stays off, and a sheet that
+-- has him as one picture still shows that.
+local function checkFallen()
+    local kit = modularSoldiers.newUnit({ name = "fallen", base = "allied" })
+    modLibrary = { readModFile = function(_, rel)
+        local f = io.open(REPO .. "templates/live/" .. rel:match("[^/]+$"), "rb")
+        local text = f and f:read("*a")
+        if f then f:close() end
+        return text and love.filesystem.newFileData(text, rel)
+    end }
+    assert(modularSoldiers.paint("fallen", "test", "templates/live") > 0)
+    local pose = soldierPoses.get("dead", "fallen")
+    assert(soldierRig.isFallen(kit, pose), "his sheet has him in pieces")
+    local function red(name)
+        local pixels = love.image.newImageData(40, 40)
+        pixels:mapPixel(function() return 1, 0, 0, 1 end)
+        return modularSoldiers.painted.makePiece(pixels, { 0, 0, 20, 20, 10, 10 }, false, 2, name)
+    end
+    local function middle(p) -- of what is red
+        local x, y, n, wide, high = 0, 0, 0, nil, nil
+        local pixels = soldierRig.bakePixels(kit, p)
+        wide, high = pixels:getDimensions()
+        pixels:mapPixel(function(px, py, r, g, b, a) if r > 0.8 and g < 0.2 then x, y, n = x + px, y + py, n + 1 end return r, g, b, a end)
+        return n > 0 and (x / n - wide / 2) / 2, n > 0 and (y / n - high / 2) / 2, n
+    end
+    kit.images.deadBootLeft = red("deadBootLeft")
+    local legs = soldierRig.merge(pose, { legs = { right = false } })
+    local x, y = middle(legs)
+    local moved = soldierRig.merge(legs, { legs = { left = { foot = { pose.legs.left.foot[1] - 12, pose.legs.left.foot[2] } } } })
+    assert(math.abs(x - pose.legs.left.foot[1]) < 7 and middle(moved) < x - 6, "his boot is at his foot, and goes with it")
+    kit.images.deadBootLeft = nil
+
+    local bones = soldierRig.bones(kit, pose)
+    local a, b = bones.left.elbow, soldierRig.bones(kit, soldierRig.merge(pose, { left = { hand = { -20, 4 } } })).left.elbow
+    local S = bones.left.shoulder
+    assert(math.abs(a[1] - pose.left.elbow[1]) + math.abs(a[2] - pose.left.elbow[2]) < 0.01, "his arms lie as the game's own man has them")
+    for _, e in ipairs({ b }) do assert(math.abs(math.sqrt((e[1] - S[1]) ^ 2 + (e[2] - S[2]) ^ 2) - soldierRig.FALLEN.upper) < 0.6, "his upper arm stays as long as it is") end
+
+    kit.extras = { { name = "pack", on = "torso", piece = red("pack") } }
+    local _, _, none = middle(pose)
+    kit.extras[1].poses = "fallen"
+    local _, _, some = middle(pose)
+    assert(none == 0 and some > 100, "what hangs on his back isn't seen from the front, unless it says so")
+    kit.extras = nil
+
+    -- a taller frame, for a cap, has him lower by half of what it is taller
+    local tall = soldierPoses.get("dead", "officer")
+    assert(tall.size[2] == 123 and tall.helmet[2] == pose.helmet[2] + 3.5 and tall.legs.right.foot[2] == pose.legs.right.foot[2] + 3.5)
+
+    kit.images.deadChest = nil
+    kit.images.dead = red("dead")
+    assert(not soldierRig.isFallen(kit, pose) and soldierRig.layers(kit, pose) == nil and soldierRig.bones(kit, pose) == nil)
+    local px, py, whole = middle(pose)
+    assert(whole > 1200 and math.abs(px) < 1 and math.abs(py) < 1, "one picture, in the middle of the frame")
+end
+
 -- A part's own numbers: its sums use them, its box grows with them, and the next piece knows nothing of them.
 local function checkNumbers()
     local V = soldierSvg
@@ -341,6 +467,39 @@ local function checkNumbers()
     V.live(nil, own)
     local _, _, wide = V.bounds(tree)
     assert(wide > 30 and wide < 32, "its box is as wide as it is drawn: " .. wide)
+    -- a forearm seen end on: what is drawn at y = cut lies at his elbow
+    local function half(marked)
+        local text = '<path fill="#ffffff" d="M-5 -5H5V25H-5Z"/>' .. (marked and '<g data-transform="translate(0 {cut})"><path fill="#ff0000" d="M-5 -1H5V1H-5Z"/></g>' or "")
+        return { live = V.piece(text), ax = 0, ay = 0, by = 20 }
+    end
+    for _, long in ipairs({ 20, 9 }) do
+        local canvas = love.graphics.newCanvas(80, 80)
+        love.graphics.setCanvas(canvas)
+        love.graphics.push()
+        love.graphics.origin()
+        soldierLive.limb({ from = { 40, 10 }, joint = { 40, 30 }, to = { 40, 30 + long }, upper = half(), lower = half(true), upperWidth = { 1, 1 }, lowerWidth = { 1, 1 }, side = "left" })
+        love.graphics.pop()
+        love.graphics.setCanvas()
+        local sum, n = 0, 0
+        canvas:newImageData():mapPixel(function(_, y, r, g, b, a) if r > 0.8 and g < 0.6 and a > 0.5 then sum, n = sum + y + 0.5, n + 1 end return r, g, b, a end)
+        assert(n > 5 and math.abs(sum / n - 30) < 1.2, ("a forearm %d long: its elbow is drawn at %.1f instead of 30"):format(long, sum / math.max(1, n)))
+    end
+
+    -- and where the halves go over into each other nothing of what lies under the topmost shape shows
+    local function layered() return { live = V.piece('<path fill="#ffffff" d="M-5 -5H5V25H-5Z"/><path fill="#0000ff" d="M-9 -9H9V29H-9Z" opacity=".9"/>'), ax = 0, ay = 0, by = 20 } end
+    local canvas = love.graphics.newCanvas(80, 80)
+    love.graphics.setCanvas(canvas)
+    love.graphics.push()
+    love.graphics.origin()
+    soldierLive.limb({ from = { 40, 10 }, joint = { 40, 30 }, to = { 40, 50 }, upper = layered(), lower = layered(), upperWidth = { 1, 1 }, lowerWidth = { 1, 1 }, side = "left" })
+    love.graphics.pop()
+    love.graphics.setCanvas()
+    local pixels = canvas:newImageData()
+    for y = 24, 36 do
+        local r = pixels:getPixel(40, y)
+        assert(r < 0.12, ("%.2f of the white under his sleeve shows at %d, by the elbow"):format(r, y))
+    end
+
     V.live()
     assert(select(2, V.fill("{skirt}")) and not select(2, V.fill("{min(1, 2)}")), "and it is gone afterwards")
 end
@@ -357,7 +516,7 @@ local function run(case)
     if case == "painted" then checkSheets() end
     if case == "edges" then checkEdges() end
     if case == "sets" then return checkSets(), print("PASS sets") end
-    if case == "drawn" then return checkDrawn(), checkLimbSeen(), checkNumbers(), checkViews(), print("PASS drawn") end
+    if case == "drawn" then return checkDrawn(), checkLimbSeen(), checkNumbers(), checkViews(), checkHands(), checkFallen(), print("PASS drawn") end
     local variants = { s[4] }
     for _, v in ipairs(s[5] or {}) do variants[#variants + 1] = v end
     for _, v in ipairs(variants) do

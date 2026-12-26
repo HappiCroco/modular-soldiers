@@ -14,8 +14,8 @@ local s = { reach = 3, bend = 0, lying = false, next = true, shades = true, ever
 M.state = s
 local cam, grid = U.camera(1, 90), {}
 local doc, drag, cur
-local LIMB = { upperArm = "forearm", thigh = "shin" }
-local ON = { { "torso", "Body" }, { "head", "Head" }, { "leftArm", "Left upper arm" }, { "leftForearm", "Left forearm" }, { "leftHand", "Left hand" },
+local LIMB = { upperArm = "forearm", thigh = "shin", deadUpperArm = "deadForearm", deadThigh = "deadShin" }
+local ON = { { "torso", "Body" }, { "head", "Head" }, { "hips", "Hips, when he has fallen" }, { "leftArm", "Left upper arm" }, { "leftForearm", "Left forearm" }, { "leftHand", "Left hand" },
     { "rightArm", "Right upper arm" }, { "rightForearm", "Right forearm" }, { "rightHand", "Right hand" }, { "leftThigh", "Left thigh" }, { "leftShin", "Left shin" },
     { "rightThigh", "Right thigh" }, { "rightShin", "Right shin" } }
 local ANGLES = { 0, 30, 60, 90, 120, 150 }
@@ -28,8 +28,8 @@ function M.open(d)
 end
 local function drawing() return doc.data.drawing end
 local function limb(name) -- "upperArm", "Left", "forearm": the half, its side and the other half; far: it is the lower one
-    local half, side = name:match("^(%l+%u?%l-)(Left)$")
-    if not half then half, side = name:match("^(%l+%u?%l-)(Right)$") end
+    local half, side = name:match("^(%a-)(Left)$")
+    if not half then half, side = name:match("^(%a-)(Right)$") end
     if not half then return nil end
     if LIMB[half] then return half, side, LIMB[half] .. side, false end
     for up, low in pairs(LIMB) do if low == half then return half, side, up .. side, true end end
@@ -495,7 +495,7 @@ local function across() -- the same drawing for the limb of the other side
     return other, function()
         local open = drawing().pieces[other].open
         local at = doc.live[name].at
-        for _, k in ipairs({ "data-folds", "data-point", "data-squeeze" }) do open = E.tag(open, k, at[k]) end
+        for _, k in ipairs({ "data-folds", "data-point", "data-squeeze", "data-crease" }) do open = E.tag(open, k, at[k]) end
         doc:draw(other, E.mirror(current().inner, name, other), nil, open)
     end
 end

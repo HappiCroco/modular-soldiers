@@ -32,7 +32,13 @@ M.painted = P
 
 local PIECES = { "head", "torso", "torsoCrouch", "torsoProne", "upperArmLeft", "upperArmRight",
     "forearmLeft", "forearmRight", "handFist", "handOpen", "handGrip", "thighLeft", "thighRight",
-    "shinLeft", "shinRight", "bootDown", "bootSide", "dead" }
+    "shinLeft", "shinRight", "bootDown", "bootSide", "dead",
+    -- the fallen man in pieces (script_rig.lua: R.FALLEN). The first two make him; the rest is taken from the standing man
+    "deadHead", "deadChest", "deadHips", "deadUpperArmLeft", "deadUpperArmRight", "deadForearmLeft", "deadForearmRight",
+    "deadThighLeft", "deadThighRight", "deadShinLeft", "deadShinRight", "deadBootLeft", "deadBootRight", "deadFist", "deadPalm",
+    -- hands of single poses (script_poses.lua: HANDS). Where one is missing he shows the usual hand for its kind
+    "handSplay", "handFinger", "handSlim", "handStar", "handEdge", "handTwo", "handTube", "handRing", "handShell", "handLow", "handDrop",
+    "handCup", "handFlare", "handFar", "handFlat", "handRest", "handWrap", "handFrag", "handCall", "handTrigger" }
 for _, name in pairs(soldierRig.HAND_DETAIL) do PIECES[#PIECES + 1] = name end
 P.PIECES = PIECES
 
@@ -110,7 +116,7 @@ end
 
 soldierLive.edgesOf = edgesOf
 
-function P.makePiece(pixels, box, includesBoot, detail)
+function P.makePiece(pixels, box, includesBoot, detail, name)
     if blank(pixels) then return nil end
     local x, y = math.floor(box[5] * detail), math.floor(box[6] * detail)
     local pivot
@@ -118,8 +124,9 @@ function P.makePiece(pixels, box, includesBoot, detail)
         pivot = { pixels:getPixel(x, y) }
     end
     return { image = love.graphics.newImage(pixels, { dpiscale = detail }), pivot = pivot, ax = box[5], ay = box[6], bx = box[7], by = box[8],
+        folds = tonumber(box.folds), point = tonumber(box.point), crease = type(box.crease) == "string" and box.crease or nil, -- as data-folds, data-point, data-crease in a drawing
         includesBoot = includesBoot, angle = box.angle, mirrored = box.mirrored, state = box.state,
-        completeCrouch = box.completeCrouch == true, edges = box[7] and edgesOf(pixels, box, detail) or nil }
+        completeCrouch = box.completeCrouch == true, edges = (box[7] or name and name:find("^hand")) and edgesOf(pixels, box, detail) or nil }
 end
 
 -- What he holds: items = false in parts.lua leaves it off, and <item>.png in the folder, or a group of that name in
@@ -171,13 +178,15 @@ end
 -- line and lineColor in parts.lua: the dark line round a joined man, to match men drawn in another way.
 function P.line(layout)
     local width, hex = tonumber(layout.line), type(layout.lineColor) == "string" and layout.lineColor:match("^#?(%x%x%x%x%x%x)$")
-    if not width and not hex then return nil end
+    local hems = tonumber(layout.hems)
+    if not (width or hex or hems) then return nil end
     local color
     if hex then
         color = {}
         for i = 1, 3 do color[i] = tonumber(hex:sub(i * 2 - 1, i * 2), 16) / 255 end
     end
-    return { width = width and math.max(0.5, math.min(4, width)), color = color }
+    -- hems: the line where a sleeve ends on his hand and a trouser leg on his boot
+    return { width = width and math.max(0.5, math.min(4, width)), color = color, hems = hems and math.max(0.1, math.min(4, hems)) }
 end
 
 -- Every painted piece in a folder, by name.
@@ -224,7 +233,7 @@ function P.load(modId, folder)
                 if ok then pixels = data end
             else pixels = cut(name, box) end
             local includesBoot = not separateBoots and (name == "shinLeft" or name == "shinRight")
-            pieces[name] = pixels and P.makePiece(pixels, box, includesBoot, detail) or nil
+            pieces[name] = pixels and P.makePiece(pixels, box, includesBoot, detail, name) or nil
             if pieces[name] then count = count + 1 end
         end
     end
@@ -233,11 +242,12 @@ function P.load(modId, folder)
         if not (drawn and drawn.pieces[part.name]) then extras[#extras + 1] = part end
     end
     return pieces, count, detail, layout.joined and (layout.shoulderPads and "pads" or true) or false,
-        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, extras[1] and extras or nil
+        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, extras[1] and extras or nil, type(layout.fallen) == "table" and layout.fallen or nil
 end
 
 -- Where the arms are joined, when the sheet says so: { left = { x, y }, right = { x, y } } from the middle of his head.
-local function setShoulders(kit, at)
+local function setShoulders(kit, at, fallen) -- fallen: the same for the man on his back (script_rig.lua: R.FALLEN)
+    kit.fallen = fallen or kit.fallen
     if type(at) ~= "table" then return end
     kit.shoulders = { left = at.left or kit.shoulders.left, right = at.right or kit.shoulders.right }
 end
@@ -258,8 +268,8 @@ function M.paint(kitName, modId, folder)
         print("[modularSoldiers] paint: no kit " .. tostring(kitName))
         return 0
     end
-    local pieces, count, detail, joined, items, line, shoulders, extras = P.load(modId, folder)
-    setShoulders(kit, shoulders)
+    local pieces, count, detail, joined, items, line, shoulders, extras, fallen = P.load(modId, folder)
+    setShoulders(kit, shoulders, fallen)
     attach(kit, kitName, modId, folder, joined ~= nil)
     kit.images = kit.images or {}
     kit.items = items or kit.items
@@ -306,9 +316,9 @@ function M.reskin(tag, modId, folder)
         return 0
     end
     local kit = soldierKits.copy(base) -- a copy, so units built on this kit keep the plain look
-    local pieces, count, detail, joined, items, line, shoulders, extras = P.load(modId, folder)
+    local pieces, count, detail, joined, items, line, shoulders, extras, fallen = P.load(modId, folder)
     kit.images, kit.detail, kit.joined, kit.items, kit.line, kit.extras = pieces, detail, joined or false, items, line, extras
-    setShoulders(kit, shoulders)
+    setShoulders(kit, shoulders, fallen)
     attach(kit, kitName, modId, folder, joined ~= nil)
     P.reskins[tag] = { kit = kit, poseKit = kitName, frames = {} }
     for alias, of in pairs(KIT_OF) do -- reskinning the sarge reskins the grunts too

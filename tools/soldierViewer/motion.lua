@@ -138,6 +138,10 @@ function M.pose(kit, a, b, u)
     if a.body or b.body then
         out.body = out.body or {}
         out.body.angle = turn(body(a), body(b), u)
+        for _, k in ipairs({ "x", "y" }) do
+            local p, q = a.body and a.body[k] or 0, b.body and b.body[k] or 0
+            if p ~= 0 or q ~= 0 then out.body[k] = mix(p, q, u) end
+        end
     end
     for _, side in ipairs(SIDES) do
         arm_between(out, kit, a, b, side, u)

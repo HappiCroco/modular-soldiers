@@ -51,7 +51,7 @@ local sin, cos, tan, pi, exp = math.sin, math.cos, math.tan, math.pi, math.exp
 -- Live values
 -- ---------------------------------------------------------
 -- What sums in braces may use. The rig sets them before it draws a piece (script_live.lua).
-V.REST = { bend = 0, short = 0, turn = 0, side = 1, lying = 0, head = 0, raised = 35, out = 30 }
+V.REST = { bend = 0, short = 0, cut = 0, turn = 0, side = 1, lying = 0, fallen = 0, head = 0, raised = 35, out = 30 }
 local env = { min = min, max = max, abs = abs, floor = floor, sqrt = sqrt, pi = pi,
     sin = function(d) return sin(math.rad(d)) end, cos = function(d) return cos(math.rad(d)) end,
     clamp = function(v, a, b) return max(a or 0, min(b or 1, v)) end,
@@ -1154,13 +1154,15 @@ function L.piece(drawn, box, detail)
         angle = box.angle, mirrored = box.mirrored, state = box.state, completeCrouch = box.completeCrouch == true,
         -- on the group of a limb's upper half: how strong the folds in its crook are, and how pointed its elbow or knee (1: as usual)
         folds = tonumber(drawn.at and drawn.at["data-folds"]), point = tonumber(drawn.at and drawn.at["data-point"]),
-        squeeze = tonumber(drawn.at and drawn.at["data-squeeze"]) }
+        squeeze = tonumber(drawn.at and drawn.at["data-squeeze"]),
+        -- "333333" or "333333 1.8": the fold in its crook is one line in that colour and width, as men drawn in ink have it
+        crease = drawn.at and drawn.at["data-crease"] }
     if #p.live == 0 then return nil end
     return setmetatable(p, { __index = function(t, k)
         if k ~= "image" and k ~= "edges" and k ~= "pivot" then return nil end
         local pixels = L.pixels(t, detail)
         t.image = lg.newImage(pixels, { dpiscale = detail })
-        t.edges = box[7] and soldierLive.edgesOf(pixels, box, detail) or false
+        t.edges = (box[7] or t.name and t.name:find("^hand")) and soldierLive.edgesOf(pixels, box, detail) or false
         t.pivot = { pixels:getPixel(max(0, min(pixels:getWidth() - 1, floor(box[5] * detail))), max(0, min(pixels:getHeight() - 1, floor(box[6] * detail)))) }
         return rawget(t, k)
     end })
@@ -1385,6 +1387,7 @@ local function pressed(points, upper, way, wide)
     return out
 end
 
+L.HEM = 4 -- units: so much of a sleeve goes along with the hand
 L.BLEND = 7 -- units on both sides of the joint in which two halves take the same width
 
 -- Two halves on one line that turns at a joint. o:
@@ -1394,6 +1397,7 @@ L.BLEND = 7 -- units on both sides of the joint in which two halves take the sam
 --   cap                 it begins in a round, for a shoulder or a hip
 --   soft                over how many units one half goes over into the other
 --   straight            it has no joint: no elbow, no folds
+--   hem                 how far the hand is turned against the forearm, in radians: the end of the sleeve goes half of the way with it
 local function build(o, m, q, k, v)
     local J = o.joint
     local ux, uy, wx, wy = J[1] - o.from[1], J[2] - o.from[2], o.to[1] - J[1], o.to[2] - J[2]
@@ -1433,7 +1437,9 @@ local function build(o, m, q, k, v)
     local sharp = smooth(turn, 1.9, 2.8)
     -- from the straight limb (t across, l along) to the pose. The outside goes round the joint like cloth over an elbow, a
     -- little pointed; on the inside both halves run on until they meet, and what is too much gathers in the crook.
-    local function place(t, l)
+    local hem = (o.hem or 0) / 2
+    local hemX, hemY = wx * math.cos(hem) - wy * math.sin(hem), wx * math.sin(hem) + wy * math.cos(hem) -- where the sleeve's end faces
+    local function straight(t, l)
         local dx, dy = ux, uy
         if l > 0 then dx, dy = wx, wy end
         if turn < 0.01 then return J[1] + dx * l + dy * t, J[2] + dy * l - dx * t end
@@ -1464,6 +1470,14 @@ local function build(o, m, q, k, v)
         if m_ >= 1 then return rx, ry elseif m_ <= 0 then return fx, fy end
         return fx + (rx - fx) * m_, fy + (ry - fy) * m_
     end
+    local function place(t, l)
+        local x, y = straight(t, l)
+        if hem == 0 or l <= lb - L.HEM then return x, y end
+        local a = hem * smooth(l, lb - L.HEM, lb + 1)
+        local c, s = math.cos(a), math.sin(a)
+        x, y = x - o.to[1], y - o.to[2]
+        return o.to[1] + c * x - s * y, o.to[2] + s * x + c * y
+    end
     local function toPixel(x, y) return m[1] * x + m[3] * y + m[5], m[2] * x + m[4] * y + m[6] end
 
     -- the outline: down one side, round the end, up the other
@@ -1477,7 +1491,7 @@ local function build(o, m, q, k, v)
     local l = o.first
     while l < o.last do
         rows[#rows + 1] = { l, 1 }
-        l = l + ((abs(l) < bow + 1 or l > o.last - 2 or l < o.first + 2) and 0.35 or 0.9)
+        l = l + ((abs(l) < bow + 1 or l > o.last - 2 or hem ~= 0 and l > lb - L.HEM - 1 or l < o.first + 2) and 0.35 or 0.9)
     end
     rows[#rows + 1] = { o.last, 1 }
     local function point(side, row)
@@ -1525,7 +1539,7 @@ local function build(o, m, q, k, v)
         if d <= -soft then return 0 end
         local c = smooth(d, -soft, soft)
         if turn < 1 then return c end
-        return c * (1 - smooth(abs(x * wy - y * wx), radius * 1.3 + 1, radius * 1.3 + 2)) * (1 - smooth(x * wx + y * wy, o.last - 0.2, o.last + 0.2))
+        return c * (1 - smooth(abs(x * wy - y * wx), radius * 1.3 + 1, radius * 1.3 + 2)) * (1 - smooth(lb + (x - wx * lb) * hemX + (y - wy * lb) * hemY, o.last - 0.2, o.last + 0.2))
     end
     local function share(box, near) -- near: a plate that is shorter than it was drawn, whose near half would stick out past its end
         local b = { max(0, floor(box[1] - x0 - more)), max(0, floor(box[2] - y0 - more)), min(C.w, ceil(box[3] - x0 + more)), min(C.h, ceil(box[4] - y0 + more)) }
@@ -1542,8 +1556,9 @@ local function build(o, m, q, k, v)
     end
 
     local shared = {}
-    local function draw(half, body, isFar, clip)
+    local function draw(C, half, body, isFar, clip)
         v.turn = math.deg(isFar and math.atan2(wy, wx) or start) - 90
+        v.cut = half.cut or 0
         V.live(v)
         V.draw(C, half.p.live, { q, 0, 0, q, 0, 0 }, {
             clip = clip, swap = { [body.d] = outline }, last = shared, flat = flat(half.p),
@@ -1567,8 +1582,21 @@ local function build(o, m, q, k, v)
             end,
         })
     end
-    draw(o.near, bodyU, false, o.straight and share(boxU, true) or nil)
-    draw(o.far, bodyL, true, share(boxL))
+    draw(C, o.near, bodyU, false, o.straight and share(boxU, true) or nil)
+    -- the far half by itself first and then over the near one: shape by shape, what lies lowest on it would show where they go over into each other
+    local part, whole, D = share(boxL), {}, V.canvas(C.x, C.y, C.w, C.h, 1)
+    for i, c in pairs(part.v) do whole[i] = c > 0 and 1 or 0 end
+    draw(D, o.far, bodyL, true, { part[1], part[2], part[3], part[4], v = whole })
+    for py = part[2], part[4] - 1 do
+        local from = (py - part[2]) * (part[3] - part[1]) - part[1]
+        for px = part[1], part[3] - 1 do
+            local c, i = part.v[from + px], py * C.w + px
+            if c > 0 and D.a[i] > 0 then
+                local under = 1 - D.a[i] * c
+                C.r[i], C.g[i], C.b[i], C.a[i] = D.r[i] * c + C.r[i] * under, D.g[i] * c + C.g[i] * under, D.b[i] * c + C.b[i] * under, D.a[i] * c + C.a[i] * under
+            end
+        end
+    end
 
     -- the crook: the line where the halves press on each other, and two folds that run out of it
     local strong = bent * soldierRig.JOINT_FOLD * (o.near.p.folds or 1)
@@ -1600,7 +1628,18 @@ local function build(o, m, q, k, v)
         V.draw(C, shape, m, { swap = { limb = outline }, last = shared })
     end
 
-    return { C = C, x0 = x0, y0 = y0, J = J, u = { ux, uy }, w = { wx, wy }, la = la, lb = lb, radius = radius, turn = turn,
+    -- the same as a line of ink: from the crook across the elbow, bowed towards the shoulder, longer the more it is bent
+    local ink, thick = (o.near.p.crease or ""):match("^#?(%x%x%x%x%x%x)%s*([%d.]*)")
+    if ink and bent > 0.02 and not L.flat then
+        local out = min(radius / max(0.2, math.cos(turn / 2)), radius * 1.5)
+        local function at(into, over) return ("%.2f %.2f"):format(J[1] + crookX * into + acrossX * over, J[2] + crookY * into + acrossY * over) end
+        local shift, deep = -0.45 * radius * sharp, radius * (0.7 - 1.05 * bent)
+        thick = tonumber(thick) or soldierRig.LINE
+        V.draw(C, V.piece(('<defs><clipPath id="limb"><path d="limb"/></clipPath></defs><g clip-path="url(#limb)"><path d="M%sQ%s %s" fill="none" stroke="#%s" stroke-width="%.2f" stroke-linecap="round"/></g>'):format(
+            at(out + 1, shift), at((out + deep) * 0.5, shift * 0.6 - 0.12 * radius), at(deep, -0.42 * radius * bent), ink, thick)), m, { swap = { limb = outline }, last = shared })
+    end
+
+    return { C = C, x0 = x0, y0 = y0, J = J, u = { ux, uy }, w = { wx, wy }, hem = { hemX, hemY }, la = la, lb = lb, radius = radius, turn = turn,
         root = (wide(1, o.first) + wide(-1, o.first)) / 2, toUnit = toUnit, farShare = farShare, images = {}, outline = outline, k = k }
 end
 
@@ -1625,7 +1664,7 @@ end
 
 local function halfKey(h)
     local plain = flat(h.p)
-    return idOf(h.p.live) .. (h.mirror and "m" or "") .. (h.p.folds or "") .. "," .. (h.p.point or "") .. "," .. (h.p.squeeze or "") .. (plain and table.concat(plain, " ") or "")
+    return idOf(h.p.live) .. (h.mirror and "m" or "") .. (h.p.folds or "") .. "," .. (h.p.point or "") .. "," .. (h.p.squeeze or "") .. (h.p.crease or "") .. (plain and table.concat(plain, " ") or "")
 end
 -- Draws a limb, or a part of it. only = "end": the rim of its cuff, "lower": the far half. grown: with the seam where a sleeve is sewn on, and what
 -- is inside of it left to the torso; "over": the forearm shows there too.
@@ -1635,7 +1674,7 @@ local function limb(o, key, more)
     local ix, iy = settle(m)
     local v = values(more)
     local J, A, B = o.joint, o.from, o.to
-    key = ("%s %s %s %.2f %.2f %.2f %.2f %.2f %.2f %s"):format(key, halfKey(o.near), halfKey(o.far), A[1], A[2], J[1], J[2], B[1], B[2], matKey(m)) .. k
+    key = ("%s %s %s %.2f %.2f %.2f %.2f %.2f %.2f %.2f %s"):format(key, halfKey(o.near), halfKey(o.far), A[1], A[2], J[1], J[2], B[1], B[2], o.hem or 0, matKey(m)) .. k
         .. valuesKey(o.near.p.live, v) .. valuesKey(o.far.p.live, v)
     local it = keep(key, function() return build(o, m, q, k, v) end)
     local out = o.outward or it.u
@@ -1644,15 +1683,15 @@ local function limb(o, key, more)
         if what == "whole" then it.images.whole = picture(it.C)
         elseif what == "lower" then it.images.lower = masked(it, { 0, 0, it.C.w, it.C.h }, it.farShare)
         elseif what == "end" then
-            local w, far = it.w, it.lb - 0.6
-            local bx, by = J[1] + w[1] * far, J[2] + w[2] * far
+            local w = it.hem
+            local bx, by = B[1] - w[1] * 0.6, B[2] - w[2] * 0.6
             local px, py = m[1] * bx + m[3] * by + m[5] - it.x0, m[2] * bx + m[4] * by + m[6] - it.y0
             local r = 14 * q
             it.images["end"] = masked(it, { max(0, floor(px - r)), max(0, floor(py - r)), min(it.C.w, ceil(px + r)), min(it.C.h, ceil(py + r)) }, function(x, y)
                 return smooth((x - bx) * w[1] + (y - by) * w[2], -0.25, 0.25) * it.farShare(x, y)
             end)
         else
-            local u, r, seam = it.u, it.root, soldierRig.JOINT_SEAM
+            local u, r, seam = it.u, it.root, soldierRig.JOINT_SEAM * min(1, o.near.p.folds or 1)
             it.images[what] = masked(it, { 0, 0, it.C.w, it.C.h }, function(x, y)
                 local sx, sy = x - A[1], y - A[2]
                 local e = sx * out[1] + sy * out[2]
@@ -1685,7 +1724,7 @@ function L.limb(o)
         local c = max(p.squeeze or soldierRig.LIMB_SQUEEZE, min(1.15, length / P))
         local y0 = P - length / c
         local base = far and length or 0 -- where row P lies on the line
-        return { p = p, mirror = mirror, P = P,
+        return { p = p, mirror = mirror, P = P, cut = max(0, y0),
             toLine = function(y)
                 if y > P then return base + (y - P) * (far and 1 or 0.45) end
                 if y >= y0 then return base + (y - P) * c end
@@ -1705,7 +1744,7 @@ function L.limb(o)
     local far = halfOf(o.lower, o.lowerMirror, lb, o.lowerWidth, true)
     local u1, u2, w1, w2 = J[1] - A[1], J[2] - A[2], B[1] - J[1], B[2] - J[2]
     local turn = math.deg(math.acos(max(-1, min(1, (u1 * w1 + u2 * w2) / la / lb))))
-    limb({ from = A, joint = J, to = B, near = near, far = far, first = -la, last = lb + bodyOf(o.lower).y1 - far.P, cap = true, grown = o.grown, only = o.only, outward = o.outward },
+    limb({ from = A, joint = J, to = B, near = near, far = far, first = -la, last = lb + bodyOf(o.lower).y1 - far.P, cap = true, grown = o.grown, only = o.only, outward = o.outward, hem = o.hem },
         ("%.2f %.2f %.2f %.2f"):format(o.upperWidth[1], o.upperWidth[2], o.lowerWidth[1], o.lowerWidth[2]),
         { bend = turn, short = 1 - min(1, la / near.P), side = o.side == "right" and -1 or 1 })
 end
@@ -3570,6 +3609,12 @@ local function rotate(x, y, deg)
     return x * c - y * s, x * s + y * c
 end
 
+-- The fallen man lies on his back and is seen from the front. A joined sheet with deadHead and deadChest has him put together out of
+-- pieces like every other pose: deadHips, his arms and legs, boots and hands. What isn't there as a piece of its own (deadThighLeft
+-- and so on) is the one he wears standing. A sheet with nothing but `dead` shows that picture.
+-- From his neck, where the joints of chest and hips lie: a sheet can say otherwise, fallen = { shoulder = { 14, 6 }, waist = 33 }.
+R.FALLEN = { shoulder = { 12.6, 8 }, waist = 30, upper = 13, fore = 15 } -- upper, fore: how long his arm is from the front
+
 local function poseKit(kit, pose)
     -- kit.proneEdges: outline colours that replace the kit's when he lies
     -- flat (pose.legs). The Wehrmacht's prone and pinned frames are drawn
@@ -3625,6 +3670,22 @@ local function drawHead(kit)
 end
 
 -- ---------------------------------------------------------
+-- see R.FALLEN
+local isJoined
+local function isFallen(kit, pose)
+    return pose.dead and pose.helmet and piece(kit, "deadHead") and piece(kit, "deadChest") and isJoined(kit) and true or false
+end
+R.isFallen = isFallen
+local function fallenAt(kit, name) return kit.fallen and kit.fallen[name] or R.FALLEN[name] end
+-- a limb's half: of the fallen man, where he has one of his own
+local function halfOf(kit, name, side, dead)
+    if dead then
+        local p, mirror = sidePiece(kit, "dead" .. name:sub(1, 1):upper() .. name:sub(2), side)
+        if p then return p, mirror end
+    end
+    return sidePiece(kit, name, side)
+end
+
 -- A joined sheet (joined = true in its parts.lua): the pieces are painted without a line round them, and the rig
 -- puts them together before it draws one. Shoulders, arms and hands are one shape, and so are hip, leg and boot: each
 -- piece fades in over the one it grows out of. Hands turn with the forearm and come out of the sleeve, feet out of the
@@ -3633,13 +3694,14 @@ end
 R.JOINED = { "head", "torso", "torsoCrouch", "torsoProne", "handFist", "bootDown", "bootSide" }
 R.LINE = 1.5 -- the dark line round him, in the frame's pixels
 local LINE_COLOR = { 0.045, 0.048, 0.06 }
-local lineWidth, lineColor = R.LINE, LINE_COLOR -- of the man being drawn: his sheet's own line, if it names one
+local lineWidth, lineColor, hemWidth = R.LINE, LINE_COLOR, nil -- of the man being drawn: his sheet's own line, if it names one
 local function useLine(kit)
+    hemWidth = kit.line and kit.line.hems
     lineWidth, lineColor = kit.line and kit.line.width or R.LINE, kit.line and kit.line.color or LINE_COLOR
 end
-local lineShader, innerShader, nearShader, sewnShader, spare, depth = nil, nil, nil, nil, {}, 0
+local lineShader, innerShader, nearShader, sewnShader, overShader, spare, depth = nil, nil, nil, nil, nil, {}, 0
 
-local function isJoined(kit)
+function isJoined(kit)
     if not kit.joined then return false end
     for _, name in ipairs(R.JOINED) do if not piece(kit, name) then return false end end
     return sidePiece(kit, "upperArm", "left") and sidePiece(kit, "forearm", "left")
@@ -3660,7 +3722,8 @@ end
 -- near: { x, y, r, from, way }: only what lies in that circle is wanted, and with `from` only what lies past that point, seen
 -- in the direction `way`
 -- sewn: a sleeve on his own body. No line where the body only shows as a rim beyond it, and what lies between two parts of the
--- sleeve, deep in the crook, is all dark.
+-- sleeve, deep in the crook, is all dark. sewn = "over": the end of a sleeve or a trouser leg; its line is only on what lies under it, a hand
+-- or a boot, since beyond that is the line round the whole of him.
 local function outlined(width, strength, draw, near, sewn)
     lineShader = lineShader or lg.newShader([[
         vec4 effect(vec4 color, Image image, vec2 at, vec2 screen) {
@@ -3702,6 +3765,15 @@ local function outlined(width, strength, draw, near, sewn)
         nearShader:send("cut", near.from and 1 or 0)
     end
     local body
+    if sewn == "over" then
+        overShader = overShader or lg.newShader([[
+            extern Image group, body;
+            vec4 effect(vec4 color, Image image, vec2 at, vec2 screen) {
+                vec4 line = Texel(image, at);
+                float own = Texel(group, at).a;
+                return line * color * smoothstep(0.4, 0.9, (line.a - own) / max(0.02, 1.0 - own)) * smoothstep(0.3, 0.9, Texel(body, at).a);
+            }]])
+    end
     if sewn and depth > 0 then
         sewnShader = sewnShader or lg.newShader([[
             extern Image group, body;
@@ -3769,11 +3841,11 @@ local function outlined(width, strength, draw, near, sewn)
     lg.origin()
     lg.setBlendMode("alpha", "premultiplied")
     lg.setColor(strength, strength, strength, strength)
-    local inside = near and nearShader or body and sewnShader or depth > 2 and innerShader
+    local inside = near and nearShader or body and (sewn == "over" and overShader or sewnShader) or depth > 2 and innerShader
     if inside then inside:send("group", group); lg.setShader(inside) end
     if body then
-        sewnShader:send("body", body)
-        sewnShader:send("unit", { 1 / group:getWidth(), 1 / group:getHeight() })
+        inside:send("body", body)
+        if inside == sewnShader then sewnShader:send("unit", { 1 / group:getWidth(), 1 / group:getHeight() }) end
     end
     lg.draw(line)
     lg.setShader()
@@ -3824,8 +3896,38 @@ local function limbHalves(o)
         return { p = p, c = c, near = near, length = length, scale = scale, wide = wide }
     end
     local upper, lower = half(o.upper, la, o.upperWidth), half(o.lower, lb, o.lowerWidth)
-    local atJoint = (upper.wide(o.upper.by, 0) + lower.wide(lower.near, -lb)) / 2
     local atRoot = upper.wide(upper.near + 1, -la)
+    -- each side by itself, as it is painted: a sleeve may be fuller outside than in the crook. 1: outside, 2: in the crook
+    local function outer(ux, uy, mirror) return (uy * -qx + ux * qy) * (mirror and -1 or 1) > 0 end -- is that the painted right side?
+    upper.right, lower.right = outer(ax, ay, o.upperMirror), outer(bx, by, o.lowerMirror)
+    local function reaches(it, y, t, right)
+        local l, r = rowEdges(it.p, y)
+        return math.max(0.5, (right and r or -l) * it.scale(t))
+    end
+    local atJoint = {}
+    for i, out in ipairs({ true, false }) do
+        atJoint[i] = (reaches(upper, o.upper.by, 0, upper.right == out) + reaches(lower, lower.near, -lb, lower.right == out)) / 2
+    end
+    -- and shortly before and behind the joint it stands out a little, as in a drawing (script_live.lua: straight). swell: how far, by how
+    -- far away from the joint; at the joint itself that is `edge`, a share of the round
+    local round = atJoint[1]
+    local bow, swell, edge = math.max(2.5, math.min(8, round * turn * 0.6, la * 0.45, lb * 0.45)), {}, 0
+    if turn > 0.05 then
+        for i = 0, 16 do
+            local l = bow * (i / 16 - 1)
+            local s = (l + bow) / (2 * bow)
+            local a = turn * s * s * (3 - 2 * s)
+            swell[#swell + 1] = { l * math.cos(a) + round * math.sin(a), round * math.cos(a) - l * math.sin(a) - round }
+        end
+    end
+    local function swollen(l) -- l: before the joint, below 0
+        for i = 2, #swell do
+            local p, q = swell[i - 1], swell[i]
+            if l >= p[1] and l <= q[1] then return math.max(0, p[2] + (q[2] - p[2]) * (l - p[1]) / math.max(0.001, q[1] - p[1])) end
+        end
+        return 0
+    end
+    edge = swollen(0) / round
 
     limbShader = limbShader or lg.newShader([[
         varying vec2 at;
@@ -3834,7 +3936,8 @@ local function limbHalves(o)
         #endif
         #ifdef PIXEL
         extern vec2 joint, across, crook, root, along, outward;
-        extern float radius, rootRadius, turn, far, grown, point, fold, seam;
+        extern float radius, rootRadius, turn, far, grown, point, fold, seam, inkWide, edge;
+        extern vec3 inkColor;
         extern vec2 capAway;
         float line(float d, float w) { return exp(-d * d / (w * w)); }
         vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen) {
@@ -3846,7 +3949,7 @@ local function limbHalves(o)
             // past the joint a half ends in a round, a little pointed where the bone lies under the cloth
             if (dot(v, capAway) > 0.0) {
                 float k = smoothstep(cos(turn / 2.0), 1.0, -m / reach);
-                paint.a *= 1.0 - smoothstep(-0.25, 0.25, reach - radius * (1.0 + point * bent * k));
+                paint.a *= 1.0 - smoothstep(-0.25, 0.25, reach - radius * (1.0 + point * bent * k + edge * (1.0 - k) * smoothstep(0.0, 0.3, -m / reach)));
             }
             vec2 s = at - root;
             if (far < 0.5 && dot(s, along) < 0.0) paint.a *= 1.0 - smoothstep(-0.25, 0.25, length(s) - rootRadius);
@@ -3878,13 +3981,21 @@ local function limbHalves(o)
                 dark += seam * line(g - 1.8, 0.45);
             }
             paint.rgb = mix(paint.rgb * (1.0 - min(0.8, dark)), vec3(1.0), light * 0.6);
+            if (inkWide > 0.0 && bent > 0.02) { // the fold as one line of ink, longer the more it is bent
+                float from = min(radius / max(0.2, cos(turn / 2.0)), radius * 1.5) + 1.0, to = radius * (0.7 - 1.05 * bent);
+                float t = (from - m) / max(0.5, from - to), off = d + 0.42 * radius * bent * t * t + 0.24 * radius * t * (1.0 - t);
+                float past = max(0.0, max(-t, t - 1.0)) * (from - to);
+                paint.rgb = mix(paint.rgb, inkColor * paint.a / max(0.001, paint.a), 1.0 - smoothstep(inkWide / 2.0 - 0.25, inkWide / 2.0 + 0.25, sqrt(off * off + past * past)));
+            }
             return paint;
         }
         #endif]])
     local before = lg.getShader()
     lg.setShader(limbShader)
-    for name, value in pairs({ joint = J, across = { nx, ny }, crook = { qx, qy }, root = A, along = { ax, ay }, outward = o.outward or { ax, ay },
-        radius = atJoint, rootRadius = atRoot, turn = turn, grown = o.grown == "over" and 2 or o.grown and 1 or 0, point = R.JOINT_POINT, fold = R.JOINT_FOLD, seam = R.JOINT_SEAM }) do
+    local ink, thick = (o.upper.crease or ""):match("^#?(%x%x%x%x%x%x)%s*([%d.]*)")
+    local ir, ig, ib = R.hex(ink or "000000")
+    for name, value in pairs({ inkWide = ink and (tonumber(thick) or R.LINE) or 0, inkColor = { ir, ig, ib }, joint = J, across = { nx, ny }, crook = { qx, qy }, root = A, along = { ax, ay }, outward = o.outward or { ax, ay },
+        radius = round, edge = edge, rootRadius = atRoot, turn = turn, grown = o.grown == "over" and 2 or o.grown and 1 or 0, point = R.JOINT_POINT * (o.upper.point or 1), fold = R.JOINT_FOLD * (o.upper.folds or 1), seam = R.JOINT_SEAM * math.min(1, o.upper.folds or 1) }) do
         if limbShader:hasUniform(name) then limbShader:send(name, value) end
     end
     lg.setColor(1, 1, 1, 1)
@@ -3903,19 +4014,34 @@ local function limbHalves(o)
             if t > 0 then y = isFar and p.by + t or p.by + t * 0.45 end
             if t < -it.length then y = it.near + (t + it.length) * 0.45 end
             y = math.max(0.5, math.min(h - 0.5, y))
-            local own = it.wide(y, t)
-            if not isFar and t > 0 or isFar and t < -it.length then target = atJoint
-            elseif not isFar and t < -it.length then target = atRoot
-            else -- both halves are as wide as each other where they meet
-                local s = math.max(0, 1 - (isFar and t + it.length or -t) / 7)
-                target = own + ((isFar and atJoint - it.wide(it.near, -it.length) or atJoint - it.wide(p.by, 0)) * s * s * (3 - 2 * s))
+            local function share(right) -- how much wider than painted
+                local own, joint = reaches(it, y, t, right), atJoint[it.right == right and 1 or 2]
+                if not isFar and t > 0 or isFar and t < -it.length then target = joint
+                elseif not isFar and t < -it.length then target, own = atRoot, math.max(0.5, it.wide(y, t))
+                else -- both halves are as wide as each other where they meet
+                    local s = math.max(0, 1 - (isFar and t + it.length or -t) / 7)
+                    target = own + (joint - (isFar and reaches(it, it.near, -it.length, right) or reaches(it, p.by, 0, right))) * s * s * (3 - 2 * s)
+                end
+                return it.scale(t) * math.max(0.6, math.min(1.7, target / own))
             end
-            local k = it.scale(t) * math.max(0.6, math.min(1.7, target / math.max(0.5, own)))
             local l, r = rowEdges(p, y)
             local side1, side2 = math.max(-p.ax, l - 1), math.min(w - p.ax, r + 1)
-            local x1, x2 = side1 * k, side2 * k
+            local x1, x2 = side1 * share(false), side2 * share(true)
             if mirror then x1, x2 = -x1, -x2 end
             local px, py = ex + ux * t, ey + uy * t
+            local before = isFar and -(t + it.length) or t
+            local more = swollen(math.min(0, before))
+            if more > 0 then -- the edge outside, away from the crook
+                local out = uy * -qx + ux * qy
+                if x1 * out > x2 * out then x1 = x1 + (x1 > 0 and more or -more) else x2 = x2 + (x2 > 0 and more or -more) end
+            end
+            local ux, uy = ux, uy
+            if isFar and o.hem and t > -4 then -- the end of a sleeve goes half of the way with the hand, script_live.lua: HEM
+                local s = math.min(1, (t + 4) / 5)
+                local a = o.hem / 2 * s * s * (3 - 2 * s)
+                ux, uy = ux * math.cos(a) - uy * math.sin(a), ux * math.sin(a) + uy * math.cos(a)
+                px, py = ex + ux * t, ey + uy * t
+            end
             vertices[#vertices + 1] = { px + uy * x1, py - ux * x1, (side1 + p.ax) / w, y / h, 1, 1, 1, 1 }
             vertices[#vertices + 1] = { px + uy * x2, py - ux * x2, (side2 + p.ax) / w, y / h, 1, 1, 1, 1 }
         end
@@ -3935,17 +4061,21 @@ local function limbHalves(o)
     lg.setShader(before)
 end
 
-local function joinedLeg(kit, leg, side)
-    local mode = leg.toe or (side == "left" and -1 or "down")
-    local thigh, mirrorT = sidePiece(kit, "thigh", side)
-    local shin, mirrorS = sidePiece(kit, "shin", side)
+local function joinedLeg(kit, leg, side, dead)
+    local mode = leg.toe or (side == "left" and -1 or dead and 1 or "down")
+    local thigh, mirrorT = halfOf(kit, "thigh", side, dead)
+    local shin, mirrorS = halfOf(kit, "shin", side, dead)
     local L, F, K = kit.leg, leg.foot, leg.knee
     local dx, dy = F[1] - K[1], F[2] - K[2]
     local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
     local A = { F[1] - dx / len * L.bootRy * 0.5, F[2] - dy / len * L.bootRy * 0.5 }
     local angle = math.atan2(dy, dx) - math.pi / 2
     outlined(0.7, 0.8, function()
-        if mode == "down" then
+        local boot, mirrorB = nil, nil
+        if dead then boot, mirrorB = sidePiece(kit, "deadBoot", side) end
+        if boot then -- painted as it lies at the end of a shin that runs down, which is what 58 means
+            drawPiece(boot, F[1], F[2], angle + math.rad(((leg.footAngle or 58) - 58) * -mode), mirrorB and -1 or 1, 1)
+        elseif mode == "down" then
             drawPiece(piece(kit, "bootDown"), A[1], A[2], angle, leg.toeSide or (side == "right" and -1 or 1), 1)
         else
             drawSideBoot(piece(kit, "bootSide"), A, angle, mode, leg.footAngle or L.footAngle or 58)
@@ -3957,11 +4087,12 @@ local function joinedLeg(kit, leg, side)
         outlined(0.6, 0.9, function() drawLimb(shin, K, F, mirrorS) end) -- the shin plate's edge
         return
     end
+    local wide = leg.wide or {} -- as for an arm: at the hip, the knee and the hem
     local function trouser(only)
         limbHalves({ from = leg.hip, joint = K, to = F, upper = thigh, lower = shin, upperMirror = mirrorT, lowerMirror = mirrorS,
-            upperWidth = { 1, 1 }, lowerWidth = { 1, 1 }, only = only, side = side })
+            upperWidth = { wide[1] or 1, wide[2] or 1 }, lowerWidth = { wide[2] or 1, wide[3] or 1 }, only = only, side = side })
     end
-    outlined(0.7, 0.85, function() trouser("end") end) -- the hem's edge, over the ankle
+    outlined(hemWidth or 0.7, hemWidth and 1 or 0.85, function() trouser("end") end, nil, hemWidth and "over") -- the hem's edge, over the ankle
     trouser()
 end
 
@@ -4027,31 +4158,103 @@ end
 -- Every hand is painted as the one on the left of the picture: fingers to +y, thumb to +x, the wrist to -y.
 R.GUARD = 7 -- units: how far an elbow guard reaches past the joint
 R.WRIST = 6.5 -- how far short of the hand's joint the sleeve ends
+-- A hand whose wrist stays in the sleeve: what is behind the wrist's joint goes on along the forearm, however the hand is
+-- turned, and is no wider than the sleeve's end. bend: the hand against the forearm. inside: half of the sleeve's width there.
+-- short: it begins at the sleeve's end, where the shoulder's seam cuts the sleeve open and the wrist in it would show.
+local function handOnWrist(p, x, y, angle, sx, back, bend, inside, short)
+    local stub = 0
+    if p.edges then
+        for row = -back - 4, -back - 1, 0.5 do
+            local l, r = rowEdges(p, p.ay + row)
+            stub = math.max(stub, -l, r)
+        end
+    end
+    local slim = stub > 0 and math.max(0.5, math.min(1, inside / stub)) or 1
+    if slim > 0.98 and math.abs(bend) < 0.04 and not short then return drawPiece(p, x, y, angle, sx, 1) end
+    local function share(v) local t = math.max(0, math.min(1, (1.5 - back - v) / 3)) return t * t * (3 - 2 * t) end -- 0 in the hand, 1 in the sleeve
+    local first = short and -back - 0.5 or -1e9
+    local function turned(u, v, way)
+        if v < first then if way > 0 then v = first else return 1e4, 1e4 end end
+        local s = share(v)
+        local a = -bend * sx * s * way
+        local c, n = math.cos(a), math.sin(a)
+        if way > 0 then u = u * (1 + (slim - 1) * s) end
+        v = v + back
+        u, v = c * u - n * v, n * u + c * v - back
+        return way > 0 and u or u / (1 + (slim - 1) * s), v
+    end
+    if rawget(p, "live") then
+        lg.push()
+        lg.translate(x, y)
+        lg.rotate(angle)
+        lg.scale(sx, 1)
+        soldierLive.draw(p, nil, { key = (" w%.2f %.2f %.2f %s "):format(bend * sx, slim, back, short and "s" or ""), f = function(u, v) return turned(u, v, 1) end, back = function(u, v) return turned(u, v, -1) end })
+        lg.pop()
+        return
+    end
+    local w, h = p.image:getDimensions()
+    local vertices, steps = {}, math.ceil(h / 1.5)
+    for i = 0, steps do
+        local l, r = 1e9, -1e9 -- only as wide as the hand is there: far out the rows would fold over each other
+        for near = i - 1, i + 1 do
+            local a, b = rowEdges(p, math.max(0.5, math.min(h - 0.5, h * near / steps)))
+            l, r = math.min(l, a), math.max(r, b)
+        end
+        l, r = math.max(-p.ax, l - 1), math.min(w - p.ax, r + 1)
+        for _, side in ipairs({ l, r }) do
+            local u, v = turned(side, h * i / steps - p.ay, 1)
+            vertices[#vertices + 1] = { u, v, (side + p.ax) / w, i / steps }
+        end
+    end
+    local mesh = lg.newMesh(vertices, "strip", "stream")
+    mesh:setTexture(p.image)
+    lg.setColor(1, 1, 1, 1)
+    lg.draw(mesh, x, y, angle, sx, 1)
+    mesh:release()
+end
+
 -- grown: the second time, over the torso, where the sleeve is sewn to the shoulder; "over": and all of the arm lies there
+-- only: "lower", the forearm and the hand; "hand", that alone. arm.apart: the hand is drawn by itself, below
 local function joinedArm(kit, arm, grown, only)
     local a, S, E, H = kit.arm, arm.shoulder, arm.elbow, arm.hand
     local plates = kit.joined == "pads"
     local F = plates and arm.foreFrom or E
-    local upper, mirrorU = sidePiece(kit, "upperArm", arm.side)
-    local fore, mirrorF = sidePiece(kit, "forearm", arm.side)
+    local upper, mirrorU = halfOf(kit, "upperArm", arm.side, arm.dead)
+    local fore, mirrorF = halfOf(kit, "forearm", arm.side, arm.dead)
     local radii = arm.radii or { a.shoulderR, a.elbowR, a.wristR }
     local dx, dy = H[1] - F[1], H[2] - F[2]
     local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
-    local back = math.min(R.WRIST, len * 0.55)
+    local back = math.min(math.max(2, arm.cuff or R.WRIST), len * 0.55) -- cuff: the pose's own
     local toward = math.atan2(dy, dx) + wristBend(arm, math.atan2(dy, dx))
     local wrist = { H[1] - math.cos(toward) * back, H[2] - math.sin(toward) * back }
+    local hem = toward - math.atan2(wrist[2] - F[2], wrist[1] - F[1]) -- how far the hand is turned against the sleeve, which runs to the wrist
+    hem = (hem + math.pi) % (2 * math.pi) - math.pi
     local grip = arm.grip or {}
     local function width(k) return math.max(0.9, math.min(1.15, k)) end
     local near, far = { width(radii[1] / a.shoulderR), width(radii[2] / a.elbowR) }, { width((arm.foreR or radii[2]) / a.elbowR), width(radii[3] / a.wristR) }
+    if arm.wide then -- how wide this pose has the sleeve, against how it is painted: at the shoulder, the elbow and the cuff
+        local function share(i) return math.max(0.6, math.min(1.6, arm.wide[i] or 1)) end
+        near, far = { share(1), share(2) }, { share(2), share(3) }
+    end
     -- a hand the poses hide behind a launcher or flare: here it holds it
     local shown = not grip.hidden or arm.holding
-    if shown and grip.kind ~= "none" then
+    if shown and grip.kind ~= "none" and (only == "hand" or not arm.apart) then
         local images = kit.images
         local name = images[grip.hand] and grip.hand or images[R.HAND_DETAIL[grip.map]] and R.HAND_DETAIL[grip.map]
             or R.HAND_KIND[grip.map] or (grip.kind == "palm" and "handOpen") or grip.hidden and "handGrip" or "handFist"
-        drawPiece(images[name] or images.handFist, H[1], H[2], toward - math.pi / 2,
-            arm.side == "right" and -1 or 1, 1)
+        if arm.dead then -- from the front he may have hands of his own, one closed and one open
+            local front = (grip.kind == "palm" or R.HAND_KIND[grip.map] == "handOpen") and "deadPalm" or "deadFist"
+            if images[front] then name = front end
+        end
+        local inside = 99
+        for row = fore.by - 3, fore.by - 1 do
+            local l, r = rowEdges(fore, row)
+            inside = math.min(inside, -l, r)
+        end
+        handOnWrist(images[name] or images.handFist, H[1], H[2], toward - math.pi / 2, arm.side == "right" and -1 or 1, back,
+            hem, inside * far[2] - 0.4, grown and true)
     end
+    if only == "hand" then return end
     if plates then -- plates lie over each other: the upper arm with its elbow guard is the higher one
         outlined(0.6, 0.9, function() plateSleeve(fore, F, wrist, mirrorF, far[1], far[2], arm.side) end)
         outlined(0.6, 0.9, function() plateSleeve(upper, S, E, mirrorU, near[1], near[2], arm.side) end, only == "lower" and { E[1], E[2], R.GUARD } or nil)
@@ -4059,9 +4262,9 @@ local function joinedArm(kit, arm, grown, only)
     end
     local function sleeve(only)
         limbHalves({ from = S, joint = E, to = wrist, upper = upper, lower = fore, upperMirror = mirrorU, lowerMirror = mirrorF,
-            upperWidth = near, lowerWidth = far, outward = arm.outward, grown = grown, only = only, side = arm.side })
+            upperWidth = near, lowerWidth = far, outward = arm.outward, grown = grown, only = only, side = arm.side, hem = hem })
     end
-    outlined(0.7, 0.85, function() sleeve("end") end) -- the cuff's edge, over the wrist
+    outlined(hemWidth or 0.7, hemWidth and 1 or 0.85, function() sleeve("end") end, nil, hemWidth and "over") -- the cuff's edge, over the wrist
     sleeve(only)
 end
 
@@ -4087,9 +4290,14 @@ end
 -- The poses are made for the simple hands, which some things lie over. A joined man's hand closes round them, so there a
 -- prop may say in joined = { x, y, angle, hand =, layer = } where it is for him: with hand = "left" or "right" in that
 -- hand's own space (fingers to +y), so that it goes along wherever the arm does.
-local joinedPoses = setmetatable({}, { __mode = "k" })
+-- pose.stands: where his joints are as the game's own men have them, for a man of their build: one in plates, or whose arms start elsewhere,
+-- stands as the pose says. The elbows (settled) go over into natural ones (naturalElbow) when somebody moves a hand.
+local joinedPoses = { [true] = setmetatable({}, { __mode = "k" }), [false] = setmetatable({}, { __mode = "k" }) }
 function R.joinedPose(kit, pose)
     if not (pose and isJoined(kit)) then return pose end
+    local s = kit.shoulders
+    local usual = kit.joined ~= "pads" and math.abs(math.abs(s.left[1]) - 18) < 2.5 and math.abs(s.left[2] + 7) < 2.5
+    local joinedPoses = joinedPoses[usual]
     local as = joinedPoses[pose]
     if as then return as end
     as = pose
@@ -4113,6 +4321,16 @@ function R.joinedPose(kit, pose)
         end
     end
     if other then change("props", other) end
+    if pose.stands and usual then
+        local at = R.merge({}, pose.stands)
+        for _, side in ipairs({ "left", "right" }) do
+            local arm = at[side]
+            if arm then arm.settled, arm.elbow = { arm.hand[1], arm.hand[2], arm.elbow[1], arm.elbow[2] }, nil end
+            if not pose[side] then at[side] = nil end
+        end
+        for key, value in pairs(R.merge(as, at)) do change(key, value) end
+        as.stands = nil
+    end
     joinedPoses[pose] = as
     joinedPoses[as] = as
     return as
@@ -4135,9 +4353,16 @@ end
 
 -- What lies over what in a joined man, from below to above. pose.order puts one of them elsewhere, e.g.
 -- { leftArm = 35 } for an arm over his back. leftForearm and rightForearm are there only when they are asked for, or when
--- the hand holds his helmet: the forearm and its hand once more, over what is below them.
+-- the hand holds his helmet: the forearm and its hand once more, over what is below them. leftHand and rightHand too are only
+-- there when they are asked for: a hand by itself below its arm, under a thing that lies on it, or with the forearm above it.
+-- What he holds has names for the usual places, layer = "mid", or a number of its own: over = on his hands, under his head.
 -- Pieces of his own that hang on a part of him (data-on in parts.svg, own in parts.lua) join the list with their own number.
-R.ORDER = { under = 0, legs = 10, body = 15, mid = 16, leftArm = 20, rightArm = 20, torso = 30, extra = 34, shouldered = 38, head = 40, forearm = 45, top = 60 }
+R.ORDER = { under = 0, legs = 10, body = 15, mid = 16, leftArm = 20, rightArm = 20, torso = 30, extra = 34, over = 36, shouldered = 38, head = 40, forearm = 45, top = 60 }
+function R.levelOf(prop) -- where a thing he holds lies among them
+    local layer = prop.layer or "mid"
+    if type(layer) == "number" then return layer end
+    return layer == "mid" and prop[1] == "bazooka" and R.ORDER.shouldered or R.ORDER[layer] or R.ORDER.mid -- a tube on his shoulder
+end
 
 -- What lies over what: { torso = 30, head = 40, leftArm = 20, ... } for this pose, extra parts too. leftForearm and
 -- rightForearm are only there when the forearm lies higher than the rest of its arm.
@@ -4149,7 +4374,9 @@ local function layersOf(kit, pose, arms)
         local arm = arms[side]
         if arm then
             at[side .. "Arm"] = order[side .. "Arm"] or R.ORDER[side .. "Arm"]
-            local fore = order[side .. "Forearm"]
+            local fore, hand = order[side .. "Forearm"], order[side .. "Hand"]
+            at[side .. "Hand"] = hand
+            if not fore and hand and hand >= at[side .. "Arm"] then fore = hand end
             if not fore and side == pose.front and at[side .. "Arm"] < R.ORDER.head then -- the hand on his helmet
                 local dx, dy = arm.hand[1] - h[1], arm.hand[2] - h[2]
                 if dx * dx + dy * dy < 144 then fore = R.ORDER.forearm end
@@ -4157,25 +4384,28 @@ local function layersOf(kit, pose, arms)
             at[side .. "Forearm"] = fore
         end
     end
-    local back = pose.legs and "lying" or pose.gear and "hunched" or "upright"
+    local back = pose.dead and "fallen" or pose.legs and "lying" or pose.gear and "hunched" or "upright"
     for _, extra in ipairs(kit.extras or {}) do
-        if not extra.poses or extra.poses:find(back) then at[extra.name] = order[extra.name] or extra.order or R.ORDER.extra end
+        if not extra.poses and not pose.dead or extra.poses and extra.poses:find(back) then at[extra.name] = order[extra.name] or extra.order or R.ORDER.extra end -- from the front only what says so
     end
     return at
 end
 
-local function drawJoined(kit, pose, arms, bodyAngle, props)
+-- thing(p): draws one of the things he holds, unless this man has none of it
+local function drawJoined(kit, pose, arms, bodyAngle, thing)
     useLine(kit)
     local h, order, pads = pose.helmet, layersOf(kit, pose, arms), kit.joined == "pads"
-    if soldierLive then soldierLive.man = { lying = pose.legs and 1 or 0, head = (h[3] or bodyAngle) - bodyAngle } end
+    local dead = pose.dead
+    if soldierLive then soldierLive.man = { lying = pose.legs and not dead and 1 or 0, fallen = dead and 1 or 0, head = (h[3] or bodyAngle) - bodyAngle } end
     for side, arm in pairs(arms) do arm.outward = { rotate(side == "left" and -1 or 1, 0, bodyAngle) } end
     -- What a part of his own that hangs on a limb is told of it, so that it can be drawn as the hollow thing it is (a shoulder
     -- plate): how far the limb is raised, 0 hanging down and 90 level, by how much of its length one sees from above; and how far
     -- it points to his outside, 0 straight ahead, 90 sideways, 180 back.
     local function limbSeen(side, half, from, to)
         local name = side and ({ Arm = "upperArm", Forearm = "forearm", Thigh = "thigh", Shin = "shin" })[half]
-        local p = name and sidePiece(kit, name, side)
+        local p = name and halfOf(kit, name, side, dead)
         if not (p and p.by) then return end
+        if dead then soldierLive.man.raised, soldierLive.man.out = 90, 90 return end -- flung out, and from the front
         local dx, dy = rotate(to[1] - from[1], to[2] - from[2], -bodyAngle)
         soldierLive.man.raised = math.deg(math.asin(math.min(1, math.sqrt(dx * dx + dy * dy) / math.max(1, p.by - p.ay))))
         soldierLive.man.out = math.deg(math.atan2(side == "left" and -dx or dx, dy))
@@ -4198,7 +4428,12 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
     local function place(p, on)
         lg.push()
         lg.translate(h[1], h[2])
+        if on ~= "head" and pose.body then lg.translate(pose.body.x or 0, pose.body.y or 0) end
         lg.rotate(math.rad(on == "head" and h[3] or bodyAngle))
+        if on == "hips" then
+            lg.translate(0, fallenAt(kit, "waist"))
+            lg.rotate(math.rad(pose.waist or 0))
+        end
         -- the game mirrors some torsos; his badge and holster stay on their own side
         drawPiece(p, 0, 0, 0, on ~= "head" and p.mirrored == true and -1 or 1)
         lg.pop()
@@ -4207,24 +4442,31 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
     local layers = {}
     -- group: neighbours with the same one get one line round all of them; nil: no line. near: as outlined() has it.
     local function add(at, group, draw, near) layers[#layers + 1] = { at = at, n = #layers, group = group, draw = draw, near = near } end
-    add(R.ORDER.under, nil, function() props("under") end)
-    add(R.ORDER.body, nil, function() props("body") end)
-    add(R.ORDER.mid, nil, function() props("mid", false) end) -- what he holds in front of him
-    add(R.ORDER.shouldered, nil, function() props("mid", true) end) -- a tube on his shoulder
-    add(R.ORDER.top, nil, function() props("top") end)
+    for _, p in ipairs(pose.props or {}) do
+        local at = R.levelOf(p)
+        -- his hands are drawn over his body once more, so what lies higher than an arm has to come after that
+        if at > math.min(order.leftArm or order.torso, order.rightArm or order.torso) and at < order.torso + 0.6 then at = order.torso + 0.6 end
+        add(at, nil, function() thing(p) end)
+    end
     if pose.legs then
-        add(order.legs, "legs", function()
+        add(order.legs, dead and not pads and "man" or "legs", function()
             for _, side in ipairs({ "left", "right" }) do
-                if pose.legs[side] then joinedLeg(kit, pose.legs[side], side) end
+                if pose.legs[side] then joinedLeg(kit, pose.legs[side], side, dead) end
             end
         end)
     end
     local torso = order.torso
-    add(torso, pads and "torso" or "man", function() place(piece(kit, pose.legs and "torsoProne" or pose.gear and "torsoCrouch" or "torso"), "torso") end)
-    add(order.head, "head", function() place(piece(kit, "head"), "head") end)
+    local chest = dead and "deadChest" or pose.legs and "torsoProne" or pose.gear and "torsoCrouch" or "torso"
+    add(torso, pads and "torso" or "man", function() place(piece(kit, chest), "torso") end)
+    if dead and piece(kit, "deadHips") then add(torso, pads and "torso" or "man", function() place(piece(kit, "deadHips"), "hips") end) end -- his belt lies over his shirt
+    add(order.head, "head", function() place(piece(kit, dead and "deadHead" or "head"), "head") end)
     for _, side in ipairs({ "left", "right" }) do
         local arm = arms[side]
-        local at = order[side .. "Arm"]
+        local at, hand = order[side .. "Arm"], order[side .. "Hand"]
+        if arm and hand and hand < at then
+            arm.apart = true
+            add(hand, side .. "Hand", function() joinedArm(kit, arm, false, "hand") end)
+        end
         if arm and pads then add(at, at > torso and side or "arms", function() joinedArm(kit, arm) end)
         elseif arm then
             add(math.min(at, R.ORDER[side .. "Arm"], torso - 1), "man", function() joinedArm(kit, arm) end)
@@ -4240,7 +4482,7 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
             local la, lb = math.max(0.01, math.sqrt((E[1] - S[1]) ^ 2 + (E[2] - S[2]) ^ 2)), math.max(0.01, math.sqrt((H[1] - E[1]) ^ 2 + (H[2] - E[2]) ^ 2))
             local wx, wy = (E[1] - S[1]) / la + (H[1] - E[1]) / lb, (E[2] - S[2]) / la + (H[2] - E[2]) / lb
             local w = math.max(0.01, math.sqrt(wx * wx + wy * wy))
-            local round = pose.order and pose.order[side .. "Forearm"] and { E[1], E[2], 60 } or { h[1], h[2], 18 }
+            local round = pose.order and (pose.order[side .. "Forearm"] or pose.order[side .. "Hand"]) and { E[1], E[2], 60 } or { h[1], h[2], 18 }
             round.from, round.way = E, { wx / w, wy / w }
             add(fore, side .. "Forearm", function() joinedArm(kit, arm, false, "lower") end, not pads and round or nil)
         end
@@ -4254,7 +4496,7 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
             elseif (half == "Forearm" or half == "Hand") and arm then from, to = arm.elbow, arm.hand
             elseif half == "Thigh" and leg then from, to = leg.hip, leg.knee
             elseif half == "Shin" and leg then from, to = leg.knee, leg.foot end
-            if from or extra.on == "torso" or extra.on == "head" then
+            if from or extra.on == "torso" or extra.on == "head" or extra.on == "hips" and dead then
                 local at, own = order[extra.name], arm and order[side .. "Arm"]
                 if own and not pads and own <= torso and at >= own and at < torso + 0.6 then at = torso + 0.6 end -- over the sleeve that is sewn on
                 add(at, extra.line and extra.name or nil, function()
@@ -4335,33 +4577,71 @@ local function naturalElbow(arm, head, bodyAngle, more)
 end
 
 -- His arms as they are drawn in a pose.
+-- An arm seen from the front is as long as it is: the elbow is where both halves reach, on the side where the pose has it.
+local function frontElbow(kit, S, E, H)
+    local a, b = fallenAt(kit, "upper"), fallenAt(kit, "fore")
+    local dx, dy = H[1] - S[1], H[2] - S[2]
+    local d = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+    dx, dy = dx / d, dy / d
+    if d >= a + b then return { S[1] + dx * d * a / (a + b), S[2] + dy * d * a / (a + b) } end
+    d = math.max(d, math.abs(a - b) + 0.5)
+    local along = (a * a + d * d - b * b) / (2 * d)
+    local off = math.sqrt(math.max(0, a * a - along * along)) * (dx * (E[2] - S[2]) - dy * (E[1] - S[1]) >= 0 and 1 or -1)
+    return { S[1] + dx * along - dy * off, S[2] + dy * along + dx * off }
+end
+
+-- body = { angle, x, y }: x and y are how far his body lies from its usual place under his head, as when he pushes it forward.
 local function armsOf(kit, pose, bodyAngle)
     local h = pose.helmet
+    local outX, outY = isJoined(kit) and pose.body and pose.body.x or 0, isJoined(kit) and pose.body and pose.body.y or 0
+    local dead = isFallen(kit, pose)
     local bandSide = not pose.hideArmband and (pose.bandSide or kit.arm.bandSide)
     local arms = {}
     for _, side in ipairs({ "left", "right" }) do
         local p = pose[side]
         if p then
-            local sx, sy = rotate(kit.shoulders[side][1], kit.shoulders[side][2], bodyAngle)
+            local at = kit.shoulders[side]
+            if dead then
+                local from = fallenAt(kit, "shoulder")
+                at = { side == "left" and -from[1] or from[1], from[2] }
+            end
+            local sx, sy = rotate(at[1], at[2], bodyAngle)
             -- p.shoulder (sprite px) moves where the arm starts, e.g. lower under the
             -- torso when only the forearm should show
             arms[side] = {
                 shoulder = p.shoulder or { h[1] + sx, h[2] + sy }, elbow = p.elbow, mid = p.mid, hand = p.hand,
-                grip = p.grip, handAngle = p.handAngle, tone = p.tone, radii = p.radii, foreFrom = p.foreFrom,
+                grip = p.grip, handAngle = p.handAngle, tone = p.tone, radii = p.radii, wide = p.wide, cuff = p.cuff, foreFrom = p.foreFrom,
                 foreR = p.foreR, crease = p.crease, sleeve = p.sleeve, foreTop = p.foreTop,
                 upperTone = p.upperTone, oneShape = p.oneShape, upperTop = p.upperTop, sleeveShape = p.sleeveShape,
-                holding = pose.props ~= nil, edge = pose.armEdge, band = kit.colors.armband and side == bandSide, side = side, prone = pose.legs ~= nil,
+                dead = dead, holding = pose.props ~= nil, edge = pose.armEdge, band = kit.colors.armband and side == bandSide, side = side, prone = pose.legs ~= nil,
             }
             if isJoined(kit) and p.elbow and p.hand then
                 -- a pose may move the shoulder of an ordinary arm; a joined one grows out of the torso's own
                 local arm = arms[side]
-                arm.shoulder = { h[1] + sx, h[2] + sy }
+                arm.shoulder = { h[1] + outX + sx, h[2] + outY + sy }
                 local rx, ry = arm.hand[1] - arm.shoulder[1], arm.hand[2] - arm.shoulder[2]
                 local reach = math.max(0.1, math.sqrt(rx * rx + ry * ry))
-                if reach < 8 then -- his hand on his own shoulder (pinCover): no arm folds that far
+                if reach < 8 and not dead then -- his hand on his own shoulder (pinCover): no arm folds that far
                     arm.hand = { arm.shoulder[1] + rx / reach * 14, arm.shoulder[2] + ry / reach * 14 }
                 end
-                if not p.exact then arm.elbow = naturalElbow(arm, h, bodyAngle, kit.joined == "pads" and R.PLATED or 0) end -- exact: the pose means its elbow
+                if not p.exact then -- exact: the pose means its elbow
+                    local function natural(of)
+                        if dead then return frontElbow(kit, of.shoulder, p.elbow, of.hand) end
+                        return naturalElbow(of, h, bodyAngle, kit.joined == "pads" and R.PLATED or 0)
+                    end
+                    arm.elbow = natural(arm)
+                    -- where hand and elbow are in the game's own pose. Moved from there, the arm goes over into its natural place
+                    local s = not (dead and kit.fallen and kit.fallen.shoulder) and p.settled
+                    local moved = s and math.sqrt((arm.hand[1] - s[1]) ^ 2 + (arm.hand[2] - s[2]) ^ 2) / 8 or 1
+                    if moved < 0.01 then arm.elbow = { s[3], s[4] }
+                    elseif moved < 1 then
+                        local there = {}
+                        for k, v in pairs(arm) do there[k] = v end
+                        there.hand, there.elbow = { s[1], s[2] }, p.elbow
+                        local usual = natural(there)
+                        arm.elbow = { arm.elbow[1] + (s[3] - usual[1]) * (1 - moved), arm.elbow[2] + (s[4] - usual[2]) * (1 - moved) }
+                    end
+                end
                 arm.foreFrom, arm.foreTop, arm.wrist = nil, nil, p.wrist
             end
         end
@@ -4371,13 +4651,13 @@ end
 
 -- What lies over what in a pose, for the editor (layersOf). nil for men who aren't joined.
 function R.layers(kit, pose)
-    if not (isJoined(kit) and pose and pose.helmet) then return nil end
+    if not (isJoined(kit) and pose and pose.helmet) or pose.dead and not isFallen(kit, pose) then return nil end
     return layersOf(kit, pose, armsOf(kit, pose, pose.body and pose.body.angle or 0))
 end
 -- Where the joints of a joined man's arms really are, for the pose editor: { left = { shoulder, elbow, hand, wrist }, ... },
 -- wrist: how far the hand is bent, turn: which way its fingers point (0: +y), in degrees. nil for men who are drawn as their pose says.
 function R.bones(kit, pose)
-    if not (isJoined(kit) and pose and pose.helmet) then return nil end
+    if not (isJoined(kit) and pose and pose.helmet) or pose.dead and not isFallen(kit, pose) then return nil end
     local out = {}
     for side, arm in pairs(armsOf(kit, pose, pose.body and pose.body.angle or 0)) do
         if arm.elbow and arm.hand then
@@ -4393,28 +4673,31 @@ function R.draw(kit, pose)
     local h = pose.helmet
     local bodyAngle = pose.body and pose.body.angle or 0
     local arms = armsOf(kit, pose, bodyAngle)
-    local function props(layer, shouldered) -- shouldered: only (or, false: all but) a tube over his shoulder
-        if not (pose.props and soldierProps) then return end
-        for _, p in ipairs(pose.props) do
-            -- p.kit: only for that kit (e.g. the allied handset vs the German radio)
-            -- (a kit's family counts too: the commando carries the US handset)
-            local family = soldierPoses and soldierPoses.FAMILY and soldierPoses.FAMILY[kit.name]
-            if itemShown(kit, p) and (p.layer or "mid") == layer and (shouldered == nil or shouldered == (p[1] == "bazooka")) and (not p.kit or p.kit == kit.name or p.kit == family) then
-                -- A held prop uses the hand's position and angle as its origin.
-                local arm = p.hand and arms[p.hand]
-                if arm then
-                    lg.push()
-                    lg.translate(arm.hand[1], arm.hand[2])
-                    lg.rotate(isJoined(kit) and arm.elbow and jointTurn(arm) - math.pi / 2 or math.rad(handDegrees(arm)))
-                    drawItem(kit, p)
-                    lg.pop()
-                elseif not p.hand then
-                    drawItem(kit, p)
-                end
-            end
+    local function thing(p)
+        -- p.kit: only for that kit (e.g. the allied handset vs the German radio)
+        -- (a kit's family counts too: the commando carries the US handset)
+        local family = soldierPoses and soldierPoses.FAMILY and soldierPoses.FAMILY[kit.name]
+        if not (soldierProps and itemShown(kit, p) and (not p.kit or p.kit == kit.name or p.kit == family)) then return end
+        -- A held prop uses the hand's position and angle as its origin.
+        local arm = p.hand and arms[p.hand]
+        if arm then
+            lg.push()
+            lg.translate(arm.hand[1], arm.hand[2])
+            lg.rotate(isJoined(kit) and arm.elbow and jointTurn(arm) - math.pi / 2 or math.rad(handDegrees(arm)))
+            drawItem(kit, p)
+            lg.pop()
+        elseif not p.hand then
+            drawItem(kit, p)
         end
     end
-    if isJoined(kit) then return drawJoined(kit, pose, arms, bodyAngle, props) end
+    if isJoined(kit) then return drawJoined(kit, pose, arms, bodyAngle, thing) end
+    local function props(layer) -- he has four places for them; a number, or "over", is the nearest of these
+        for _, p in ipairs(pose.props or {}) do
+            local at = p.layer or "mid"
+            if type(at) == "number" then at = at < R.ORDER.body and "under" or at < R.ORDER.mid and "body" or at < R.ORDER.torso and "mid" or "top" end
+            if (at == "over" and "top" or at) == layer then thing(p) end
+        end
+    end
     props("under")
     -- A painted torso (script_paint.lua) stands in for the whole body group:
     -- the torso and the gear on his back, in the version for this pose
@@ -4534,7 +4817,8 @@ function R.bakePixels(kit, pose)
     -- The game's tight crops can cut through raised arms, knees and fingertips
     -- (up to 7 pixels past the frame; tests/engineTest edges checks them all).
     -- The game anchors frames at their centre, so pad equally on both sides.
-    if not pose.dead then w, h = w + 16, h + 16 end
+    local whole = pose.dead and not isFallen(kit, pose) -- the fallen man as one picture
+    if not whole then w, h = w + 16, h + 16 end
     -- those crops fit the game's own men; a painted one may carry skis or wear a cloak
     if not pose.dead and kit.images then w, h = math.max(w, R.SIZE + 16), math.max(h, R.SIZE + 16) end
     -- multisampled so shape edges blend like the game's soft-edged art
@@ -4558,14 +4842,14 @@ function R.bakePixels(kit, pose)
     -- then report)
     -- pose.dead: the front-view dead body (script_dead.lua), not top-down
     local ok2, err
-    if pose.dead and piece(kit, "dead") then
+    if whole and piece(kit, "dead") then
         -- a painted body on the ground (script_paint.lua), centred
         local body = piece(kit, "dead")
         ok2, err = pcall(function()
             useLine(kit)
             if kit.joined then R.outlined(lineWidth, 1, function() drawPiece(body, 0, 0) end) else drawPiece(body, 0, 0) end
         end)
-    elseif pose.dead and soldierDead then
+    elseif whole and soldierDead then
         ok2, err = pcall(soldierDead.draw, kit, pose)
     else
         ok2, err = pcall(R.draw, kit, pose)
@@ -5124,84 +5408,50 @@ end
 return soldierHands
 ]] },
 { "items", [[
--- MODULAR SOLDIERS: THE THINGS HE HOLDS, drawn (script_props.lua has the simple ones of the game's older look).
+-- MODULAR SOLDIERS: THE THINGS HE HOLDS, drawn as the game's own men hold them (script_props.lua has simpler ones, for units drawn in code).
 -- Made by items.py of the modular-soldiers-art skill: change them there and run it again.
 soldierItems = [==[
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" stroke-linecap="round" stroke-linejoin="round">
-<g id="mortar" transform="translate(50 55)">
-<g data-name="foot plate"><defs><path id="omortar1" d="M-6.00 17.60C-4.83 16.60 -2.00 16.60 0.00 16.60C2.00 16.60 4.83 16.60 6.00 17.60C7.17 18.60 7.23 21.10 7.00 22.60C6.77 24.10 6.53 25.93 4.60 26.60C2.67 27.27 -2.67 27.27 -4.60 26.60C-6.53 25.93 -6.77 24.10 -7.00 22.60C-7.23 21.10 -7.17 18.60 -6.00 17.60Z"/><clipPath id="cmortar1"><use href="#omortar1"/></clipPath><filter id="rmortar1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.8"/></filter><filter id="gmortar1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.2"/></filter></defs><use href="#omortar1" fill="#3a3d3e"/><g clip-path="url(#cmortar1)"><use href="#omortar1" fill="#6d7274" stroke="#3a3d3e" stroke-width="4.6" filter="url(#gmortar1)" opacity=".85"/><use href="#omortar1" fill="none" stroke="#17191b" stroke-width="2" filter="url(#rmortar1)"/><path data-name="seam" d="M-5 24.6Q0 25.8 5 24.6" fill="none" stroke="#121416" stroke-width="0.6" opacity="0.95"/><path data-name="light" d="M-4.6 18.8Q0 17.8 4.6 18.8" fill="none" stroke="#afaca1" stroke-width="0.5" opacity="0.8"/></g></g>
-<g data-name="tube"><defs><path id="omortar2" d="M-2.1 0.6H2.1Q3.3 0.6 3.3 1.8V18.4Q3.3 19.6 2.1 19.6H-2.1Q-3.3 19.6 -3.3 18.4V1.8Q-3.3 0.6 -2.1 0.6Z"/><clipPath id="cmortar2"><use href="#omortar2"/></clipPath><filter id="rmortar2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.858"/></filter><filter id="gmortar2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.287"/></filter></defs><use href="#omortar2" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#omortar2" fill="#959b9d"/><g clip-path="url(#cmortar2)"><use href="#omortar2" fill="#f0f3f2" stroke="#959b9d" stroke-width="4.554" filter="url(#gmortar2)" opacity=".85"/><use href="#omortar2" fill="none" stroke="#3a3f42" stroke-width="1.98" filter="url(#rmortar2)"/><path data-name="light" d="M-0.726 1.6H-0.396Q0.264 1.6 0.264 2.26V17.94Q0.264 18.6 -0.396 18.6H-0.726Q-1.386 18.6 -1.386 17.94V2.26Q-1.386 1.6 -0.726 1.6Z" fill="#f5f3e9" opacity="0.5"/></g></g>
-<g data-name="clamp"><defs><path id="omortar3" d="M-2.9 12.6H2.9Q3.9 12.6 3.9 13.6V13.6Q3.9 14.6 2.9 14.6H-2.9Q-3.9 14.6 -3.9 13.6V13.6Q-3.9 12.6 -2.9 12.6Z"/><clipPath id="cmortar3"><use href="#omortar3"/></clipPath><filter id="rmortar3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gmortar3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#omortar3" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#omortar3" fill="#959b9d"/><g clip-path="url(#cmortar3)"><use href="#omortar3" fill="#f0f3f2" stroke="#959b9d" stroke-width="2.53" filter="url(#gmortar3)" opacity=".85"/><use href="#omortar3" fill="none" stroke="#3a3f42" stroke-width="1.1" filter="url(#rmortar3)"/></g></g>
-<g data-name="ball joint"><defs><path id="omortar4" d="M-3.4 20.4A3.4 3 0 1 1 3.4 20.4A3.4 3 0 1 1 -3.4 20.4Z"/><clipPath id="cmortar4"><use href="#omortar4"/></clipPath><filter id="rmortar4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gmortar4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#omortar4" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#omortar4" fill="#26282a"/><g clip-path="url(#cmortar4)"><use href="#omortar4" fill="#565b5e" stroke="#26282a" stroke-width="2.76" filter="url(#gmortar4)" opacity=".85"/><use href="#omortar4" fill="none" stroke="#0f1011" stroke-width="1.2" filter="url(#rmortar4)"/></g></g><path data-name="light" d="M-1.4 19Q-.2 18.4 1 19" fill="none" stroke="#d5cdbb" stroke-width="0.6" opacity="0.8"/>
-<g data-name="muzzle"><defs><path id="omortar5" d="M-9.4 0A9.4 6.4 0 1 1 9.4 0A9.4 6.4 0 1 1 -9.4 0Z"/><clipPath id="cmortar5"><use href="#omortar5"/></clipPath><filter id="rmortar5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.9"/></filter><filter id="gmortar5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.35"/></filter></defs><use href="#omortar5" fill="#959b9d"/><g clip-path="url(#cmortar5)"><use href="#omortar5" fill="#f0f3f2" stroke="#959b9d" stroke-width="5.06" filter="url(#gmortar5)" opacity=".85"/><use href="#omortar5" fill="none" stroke="#3a3f42" stroke-width="2.2" filter="url(#rmortar5)"/><path data-name="light" d="M-7 -2.2Q-4 -5.2 1 -5.2" fill="none" stroke="#f7f3e6" stroke-width="0.9" opacity="0.8"/><path data-name="shade" d="M-7.6 2.4Q0 7.2 7.6 2.4" fill="none" stroke="#2a2d30" stroke-width="0.8" opacity="0.7"/></g></g>
-<g data-name="bore"><defs><path id="omortar6" d="M-4.6 -0.4A4.6 2.7 0 1 1 4.6 -0.4A4.6 2.7 0 1 1 -4.6 -0.4Z"/><clipPath id="cmortar6"><use href="#omortar6"/></clipPath><filter id="rmortar6" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter><filter id="gmortar6" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.9"/></filter></defs><use href="#omortar6" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#omortar6" fill="#26282a"/><g clip-path="url(#cmortar6)"><use href="#omortar6" fill="#565b5e" stroke="#26282a" stroke-width="3.22" filter="url(#gmortar6)" opacity=".85"/><use href="#omortar6" fill="none" stroke="#0f1011" stroke-width="1.4" filter="url(#rmortar6)"/></g></g><path data-name="patch" d="M-3.4 0.1A3.4 1.7 0 1 1 3.4 0.1A3.4 1.7 0 1 1 -3.4 0.1Z" fill="#07080a" opacity="1"/><path data-name="light" d="M-3.8 1.4Q0 3.2 3.8 1.4" fill="none" stroke="#d9dede" stroke-width="0.6" opacity="0.8"/></g>
-<g id="shell" transform="translate(150 55)">
-<g data-name="shell"><defs><path id="oshell1" d="M-5 0A5 5 0 1 1 5 0A5 5 0 1 1 -5 0Z"/><clipPath id="cshell1"><use href="#oshell1"/></clipPath><filter id="rshell1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.8"/></filter><filter id="gshell1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.2"/></filter></defs><use href="#oshell1" fill="#7d8048"/><g clip-path="url(#cshell1)"><use href="#oshell1" fill="#aeac7f" stroke="#7d8048" stroke-width="4.6" filter="url(#gshell1)" opacity=".85"/><use href="#oshell1" fill="none" stroke="#3b3d2c" stroke-width="2" filter="url(#rshell1)"/></g></g><path data-name="line" d="M-3.8 1.5A4 4 0 0 0 3.8 1.5" fill="none" stroke="#36392a" stroke-width="0.6" opacity="0.8"/>
-<g data-name="fuse"><defs><path id="oshell2" d="M-1.8 -0.3A1.7 1.7 0 1 1 1.6 -0.3A1.7 1.7 0 1 1 -1.8 -0.3Z"/><clipPath id="cshell2"><use href="#oshell2"/></clipPath><filter id="rshell2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gshell2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#oshell2" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#oshell2" fill="#b08d3f"/><g clip-path="url(#cshell2)"><use href="#oshell2" fill="#ceb479" stroke="#b08d3f" stroke-width="1.61" filter="url(#gshell2)" opacity=".85"/><use href="#oshell2" fill="none" stroke="#504328" stroke-width="0.7" filter="url(#rshell2)"/></g></g><path data-name="light" d="M-3.3 -2.5A0.9 0.7 0 1 1 -1.5 -2.5A0.9 0.7 0 1 1 -3.3 -2.5Z" fill="#f3f0c8" opacity="0.8"/></g>
-<g id="bazooka" transform="translate(250 55)">
-<g data-name="tube"><defs><path id="obazooka1" d="M-3.6 -42H3.6Q5.2 -42 5.2 -40.4V41.4Q5.2 43 3.6 43H-3.6Q-5.2 43 -5.2 41.4V-40.4Q-5.2 -42 -3.6 -42Z"/><clipPath id="cbazooka1"><use href="#obazooka1"/></clipPath><filter id="rbazooka1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.352"/></filter><filter id="gbazooka1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.028"/></filter></defs><use href="#obazooka1" fill="#4f5b2e"/><g clip-path="url(#cbazooka1)"><use href="#obazooka1" fill="#92956f" stroke="#4f5b2e" stroke-width="7.176" filter="url(#gbazooka1)" opacity=".85"/><use href="#obazooka1" fill="none" stroke="#282e21" stroke-width="3.12" filter="url(#rbazooka1)"/><path data-name="light" d="M-1.144 -41H-0.624Q0.416 -41 0.416 -39.96V40.96Q0.416 42 -0.624 42H-1.144Q-2.184 42 -2.184 40.96V-39.96Q-2.184 -41 -1.144 -41Z" fill="#b8b694" opacity="0.5"/></g></g><path data-name="wire wrapping" d="M-4.7 -9H4.7Q5.2 -9 5.2 -8.5V11.5Q5.2 12 4.7 12H-4.7Q-5.2 12 -5.2 11.5V-8.5Q-5.2 -9 -4.7 -9Z" fill="#6b4d24" opacity="0.5"/><path data-name="wire wrapping" d="M-5.2 -8.0Q0 -7.0 5.2 -8.0" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 -5.9Q0 -4.9 5.2 -5.9" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 -3.8Q0 -2.8 5.2 -3.8" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 -1.7Q0 -0.7 5.2 -1.7" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 0.4Q0 1.4 5.2 0.4" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 2.5Q0 3.5 5.2 2.5" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 4.6Q0 5.6 5.2 4.6" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 6.7Q0 7.7 5.2 6.7" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 8.8Q0 9.8 5.2 8.8" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/><path data-name="wire wrapping" d="M-5.2 10.9Q0 11.9 5.2 10.9" fill="none" stroke="#3a2a14" stroke-width="0.45" opacity="0.8"/>
-<g data-name="joint"><defs><path id="obazooka2" d="M-4.7 -10.9H4.7Q5.7 -10.9 5.7 -9.9V-9.3Q5.7 -8.3 4.7 -8.3H-4.7Q-5.7 -8.3 -5.7 -9.3V-9.9Q-5.7 -10.9 -4.7 -10.9Z"/><clipPath id="cbazooka2"><use href="#obazooka2"/></clipPath><filter id="rbazooka2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gbazooka2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#obazooka2" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#obazooka2" fill="#4f5b2e"/><g clip-path="url(#cbazooka2)"><use href="#obazooka2" fill="#92956f" stroke="#4f5b2e" stroke-width="2.53" filter="url(#gbazooka2)" opacity=".85"/><use href="#obazooka2" fill="none" stroke="#282e21" stroke-width="1.1" filter="url(#rbazooka2)"/></g></g>
-<g data-name="joint"><defs><path id="obazooka3" d="M-4.7 11.3H4.7Q5.7 11.3 5.7 12.3V12.9Q5.7 13.9 4.7 13.9H-4.7Q-5.7 13.9 -5.7 12.9V12.3Q-5.7 11.3 -4.7 11.3Z"/><clipPath id="cbazooka3"><use href="#obazooka3"/></clipPath><filter id="rbazooka3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gbazooka3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#obazooka3" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#obazooka3" fill="#4f5b2e"/><g clip-path="url(#cbazooka3)"><use href="#obazooka3" fill="#92956f" stroke="#4f5b2e" stroke-width="2.53" filter="url(#gbazooka3)" opacity=".85"/><use href="#obazooka3" fill="none" stroke="#282e21" stroke-width="1.1" filter="url(#rbazooka3)"/></g></g>
-<g data-name="flared end"><defs><path id="obazooka4" d="M0.00 -44.60C2.20 -44.60 5.60 -45.17 6.60 -44.40C7.60 -43.63 6.23 -41.23 6.00 -40.00C5.77 -38.77 6.20 -37.50 5.20 -37.00C4.20 -36.50 1.73 -37.00 0.00 -37.00C-1.73 -37.00 -4.20 -36.50 -5.20 -37.00C-6.20 -37.50 -5.77 -38.77 -6.00 -40.00C-6.23 -41.23 -7.60 -43.63 -6.60 -44.40C-5.60 -45.17 -2.20 -44.60 0.00 -44.60Z"/><clipPath id="cbazooka4"><use href="#obazooka4"/></clipPath><filter id="rbazooka4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.8"/></filter><filter id="gbazooka4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.2"/></filter></defs><use href="#obazooka4" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#obazooka4" fill="#4f5b2e"/><g clip-path="url(#cbazooka4)"><use href="#obazooka4" fill="#92956f" stroke="#4f5b2e" stroke-width="4.6" filter="url(#gbazooka4)" opacity=".85"/><use href="#obazooka4" fill="none" stroke="#282e21" stroke-width="2" filter="url(#rbazooka4)"/><path data-name="seam" d="M-6 -41.4H6" fill="none" stroke="#252b20" stroke-width="0.6" opacity="0.95"/></g></g>
-<g data-name="muzzle"><defs><path id="obazooka5" d="M-4.8 40.9H4.8Q5.8 40.9 5.8 41.9V42.9Q5.8 43.9 4.8 43.9H-4.8Q-5.8 43.9 -5.8 42.9V41.9Q-5.8 40.9 -4.8 40.9Z"/><clipPath id="cbazooka5"><use href="#obazooka5"/></clipPath><filter id="rbazooka5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gbazooka5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#obazooka5" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#obazooka5" fill="#3a3d3e"/><g clip-path="url(#cbazooka5)"><use href="#obazooka5" fill="#6d7274" stroke="#3a3d3e" stroke-width="2.53" filter="url(#gbazooka5)" opacity=".85"/><use href="#obazooka5" fill="none" stroke="#17191b" stroke-width="1.1" filter="url(#rbazooka5)"/></g></g>
-<g data-name="battery box"><defs><path id="obazooka6" d="M-2 -29H2Q2.8 -29 2.8 -28.2V-17.4Q2.8 -16.6 2 -16.6H-2Q-2.8 -16.6 -2.8 -17.4V-28.2Q-2.8 -29 -2 -29Z"/><clipPath id="cbazooka6"><use href="#obazooka6"/></clipPath><filter id="rbazooka6" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gbazooka6" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#obazooka6" fill="#14151a" stroke="#14151a" stroke-width="1.2"/><use href="#obazooka6" fill="#3a3d3e"/><g clip-path="url(#cbazooka6)"><use href="#obazooka6" fill="#6d7274" stroke="#3a3d3e" stroke-width="3.22" filter="url(#gbazooka6)" opacity=".85"/><use href="#obazooka6" fill="none" stroke="#17191b" stroke-width="1.4" filter="url(#rbazooka6)"/><path data-name="light" d="M-1.8 -28H1.8" fill="none" stroke="#afaca1" stroke-width="0.5" opacity="0.8"/><path data-name="seam" d="M-2.8 -22.8H2.8" fill="none" stroke="#121416" stroke-width="0.5" opacity="0.95"/></g></g>
-<g data-name="sight"><defs><path id="obazooka7" d="M-2 19.4H2Q2.8 19.4 2.8 20.2V30.2Q2.8 31.0 2 31.0H-2Q-2.8 31.0 -2.8 30.2V20.2Q-2.8 19.4 -2 19.4Z"/><clipPath id="cbazooka7"><use href="#obazooka7"/></clipPath><filter id="rbazooka7" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gbazooka7" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#obazooka7" fill="#14151a" stroke="#14151a" stroke-width="1.2"/><use href="#obazooka7" fill="#3a3d3e"/><g clip-path="url(#cbazooka7)"><use href="#obazooka7" fill="#6d7274" stroke="#3a3d3e" stroke-width="3.22" filter="url(#gbazooka7)" opacity=".85"/><use href="#obazooka7" fill="none" stroke="#17191b" stroke-width="1.4" filter="url(#rbazooka7)"/><path data-name="light" d="M-1.8 20.6H1.8" fill="none" stroke="#afaca1" stroke-width="0.5" opacity="0.8"/><path data-name="patch" d="M-0.9 23H0.9Q1.3 23 1.3 23.4V27.6Q1.3 28 0.9 28H-0.9Q-1.3 28 -1.3 27.6V23.4Q-1.3 23 -0.9 23Z" fill="#14151a" opacity="0.85"/><path data-name="line" d="M0 23V28" fill="none" stroke="#9aa0a2" stroke-width="0.4" opacity="1"/></g></g></g>
-<g id="panzerfaust" transform="translate(350 55)">
-<g data-name="tube"><defs><path id="opanzerfaust1" d="M-1.7 0H1.7Q2.5 0 2.5 0.8V29.7Q2.5 30.5 1.7 30.5H-1.7Q-2.5 30.5 -2.5 29.7V0.8Q-2.5 0 -1.7 0Z"/><clipPath id="cpanzerfaust1"><use href="#opanzerfaust1"/></clipPath><filter id="rpanzerfaust1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.65"/></filter><filter id="gpanzerfaust1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.975"/></filter></defs><use href="#opanzerfaust1" fill="#7d8048"/><g clip-path="url(#cpanzerfaust1)"><use href="#opanzerfaust1" fill="#aeac7f" stroke="#7d8048" stroke-width="3.45" filter="url(#gpanzerfaust1)" opacity=".85"/><use href="#opanzerfaust1" fill="none" stroke="#3b3d2c" stroke-width="1.5" filter="url(#rpanzerfaust1)"/><path data-name="light" d="M-0.55 1H-0.3Q0.2 1 0.2 1.5V29.0Q0.2 29.5 -0.3 29.5H-0.55Q-1.05 29.5 -1.05 29.0V1.5Q-1.05 1 -0.55 1Z" fill="#cac59e" opacity="0.5"/></g></g>
-<g data-name="band"><defs><path id="opanzerfaust2" d="M-2.0 2.1H2.0Q2.9 2.1 2.9 3.0V3Q2.9 3.9 2.0 3.9H-2.0Q-2.9 3.9 -2.9 3V3.0Q-2.9 2.1 -2.0 2.1Z"/><clipPath id="cpanzerfaust2"><use href="#opanzerfaust2"/></clipPath><filter id="rpanzerfaust2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gpanzerfaust2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#opanzerfaust2" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#opanzerfaust2" fill="#7d8048"/><g clip-path="url(#cpanzerfaust2)"><use href="#opanzerfaust2" fill="#aeac7f" stroke="#7d8048" stroke-width="2.53" filter="url(#gpanzerfaust2)" opacity=".85"/><use href="#opanzerfaust2" fill="none" stroke="#3b3d2c" stroke-width="1.1" filter="url(#rpanzerfaust2)"/></g></g>
-<g data-name="muzzle"><defs><path id="opanzerfaust3" d="M-2.0 27.4H2.0Q3.0 27.4 3.0 28.4V28.8Q3.0 29.8 2.0 29.8H-2.0Q-3.0 29.8 -3.0 28.8V28.4Q-3.0 27.4 -2.0 27.4Z"/><clipPath id="cpanzerfaust3"><use href="#opanzerfaust3"/></clipPath><filter id="rpanzerfaust3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gpanzerfaust3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#opanzerfaust3" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#opanzerfaust3" fill="#7d8048"/><g clip-path="url(#cpanzerfaust3)"><use href="#opanzerfaust3" fill="#aeac7f" stroke="#7d8048" stroke-width="2.53" filter="url(#gpanzerfaust3)" opacity=".85"/><use href="#opanzerfaust3" fill="none" stroke="#3b3d2c" stroke-width="1.1" filter="url(#rpanzerfaust3)"/></g></g>
-<g data-name="sight"><defs><path id="opanzerfaust4" d="M-0.7 12H0.7Q1.2 12 1.2 12.5V20.5Q1.2 21 0.7 21H-0.7Q-1.2 21 -1.2 20.5V12.5Q-1.2 12 -0.7 12Z"/><clipPath id="cpanzerfaust4"><use href="#opanzerfaust4"/></clipPath><filter id="rpanzerfaust4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gpanzerfaust4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#opanzerfaust4" fill="#14151a" stroke="#14151a" stroke-width="0.9"/><use href="#opanzerfaust4" fill="#3a3d3e"/><g clip-path="url(#cpanzerfaust4)"><use href="#opanzerfaust4" fill="#6d7274" stroke="#3a3d3e" stroke-width="1.84" filter="url(#gpanzerfaust4)" opacity=".85"/><use href="#opanzerfaust4" fill="none" stroke="#17191b" stroke-width="0.8" filter="url(#rpanzerfaust4)"/><path data-name="light" d="M0 13V20" fill="none" stroke="#afaca1" stroke-width="0.4" opacity="0.8"/></g></g>
-<g data-name="charge"><defs><path id="opanzerfaust5" d="M0.00 29.20C0.73 29.20 1.30 28.67 2.20 29.40C3.10 30.13 4.73 32.43 5.40 33.60C6.07 34.77 6.33 35.27 6.20 36.40C6.07 37.53 5.35 38.67 4.60 40.40C3.85 42.13 2.37 45.43 1.70 46.80C1.03 48.17 0.88 48.27 0.60 48.60C0.32 48.93 0.20 48.80 0.00 48.80C-0.20 48.80 -0.32 48.93 -0.60 48.60C-0.88 48.27 -1.03 48.17 -1.70 46.80C-2.37 45.43 -3.85 42.13 -4.60 40.40C-5.35 38.67 -6.07 37.53 -6.20 36.40C-6.33 35.27 -6.07 34.77 -5.40 33.60C-4.73 32.43 -3.10 30.13 -2.20 29.40C-1.30 28.67 -0.73 29.20 0.00 29.20Z"/><clipPath id="cpanzerfaust5"><use href="#opanzerfaust5"/></clipPath><filter id="rpanzerfaust5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1"/></filter><filter id="gpanzerfaust5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.5"/></filter></defs><use href="#opanzerfaust5" fill="#14151a" stroke="#14151a" stroke-width="1.2"/><use href="#opanzerfaust5" fill="#7d8048"/><g clip-path="url(#cpanzerfaust5)"><use href="#opanzerfaust5" fill="#aeac7f" stroke="#7d8048" stroke-width="5.98" filter="url(#gpanzerfaust5)" opacity=".85"/><use href="#opanzerfaust5" fill="none" stroke="#3b3d2c" stroke-width="2.6" filter="url(#rpanzerfaust5)"/><path data-name="seam" d="M-6.4 36.4Q0 38.2 6.4 36.4" fill="none" stroke="#36392a" stroke-width="0.7" opacity="0.95"/><path data-name="light" d="M-3.6 34.6Q-2.4 33 -1.4 31.8" fill="none" stroke="#d2cca7" stroke-width="0.9" opacity="0.8"/><path data-name="light" d="M-3.40 38.40C-3.40 37.47 -2.02 37.80 -1.60 39.00C-1.18 40.20 -0.90 44.67 -0.90 45.60C-0.90 46.53 -1.18 45.80 -1.60 44.60C-2.02 43.40 -3.40 39.33 -3.40 38.40Z" fill="#cec8a3" opacity="0.55"/></g></g></g>
-<g id="panzerfaustFired" transform="translate(50 155)">
-<g data-name="tube"><defs><path id="opanzerfaustFired1" d="M-1.7 0H1.7Q2.5 0 2.5 0.8V29.7Q2.5 30.5 1.7 30.5H-1.7Q-2.5 30.5 -2.5 29.7V0.8Q-2.5 0 -1.7 0Z"/><clipPath id="cpanzerfaustFired1"><use href="#opanzerfaustFired1"/></clipPath><filter id="rpanzerfaustFired1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.65"/></filter><filter id="gpanzerfaustFired1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.975"/></filter></defs><use href="#opanzerfaustFired1" fill="#7d8048"/><g clip-path="url(#cpanzerfaustFired1)"><use href="#opanzerfaustFired1" fill="#aeac7f" stroke="#7d8048" stroke-width="3.45" filter="url(#gpanzerfaustFired1)" opacity=".85"/><use href="#opanzerfaustFired1" fill="none" stroke="#3b3d2c" stroke-width="1.5" filter="url(#rpanzerfaustFired1)"/><path data-name="light" d="M-0.55 1H-0.3Q0.2 1 0.2 1.5V29.0Q0.2 29.5 -0.3 29.5H-0.55Q-1.05 29.5 -1.05 29.0V1.5Q-1.05 1 -0.55 1Z" fill="#cac59e" opacity="0.5"/></g></g>
-<g data-name="band"><defs><path id="opanzerfaustFired2" d="M-2.0 2.1H2.0Q2.9 2.1 2.9 3.0V3Q2.9 3.9 2.0 3.9H-2.0Q-2.9 3.9 -2.9 3V3.0Q-2.9 2.1 -2.0 2.1Z"/><clipPath id="cpanzerfaustFired2"><use href="#opanzerfaustFired2"/></clipPath><filter id="rpanzerfaustFired2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gpanzerfaustFired2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#opanzerfaustFired2" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#opanzerfaustFired2" fill="#7d8048"/><g clip-path="url(#cpanzerfaustFired2)"><use href="#opanzerfaustFired2" fill="#aeac7f" stroke="#7d8048" stroke-width="2.53" filter="url(#gpanzerfaustFired2)" opacity=".85"/><use href="#opanzerfaustFired2" fill="none" stroke="#3b3d2c" stroke-width="1.1" filter="url(#rpanzerfaustFired2)"/></g></g>
-<g data-name="muzzle"><defs><path id="opanzerfaustFired3" d="M-2.0 27.4H2.0Q3.0 27.4 3.0 28.4V28.8Q3.0 29.8 2.0 29.8H-2.0Q-3.0 29.8 -3.0 28.8V28.4Q-3.0 27.4 -2.0 27.4Z"/><clipPath id="cpanzerfaustFired3"><use href="#opanzerfaustFired3"/></clipPath><filter id="rpanzerfaustFired3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gpanzerfaustFired3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#opanzerfaustFired3" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#opanzerfaustFired3" fill="#7d8048"/><g clip-path="url(#cpanzerfaustFired3)"><use href="#opanzerfaustFired3" fill="#aeac7f" stroke="#7d8048" stroke-width="2.53" filter="url(#gpanzerfaustFired3)" opacity=".85"/><use href="#opanzerfaustFired3" fill="none" stroke="#3b3d2c" stroke-width="1.1" filter="url(#rpanzerfaustFired3)"/></g></g>
-<g data-name="sight"><defs><path id="opanzerfaustFired4" d="M-0.7 12H0.7Q1.2 12 1.2 12.5V20.5Q1.2 21 0.7 21H-0.7Q-1.2 21 -1.2 20.5V12.5Q-1.2 12 -0.7 12Z"/><clipPath id="cpanzerfaustFired4"><use href="#opanzerfaustFired4"/></clipPath><filter id="rpanzerfaustFired4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gpanzerfaustFired4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#opanzerfaustFired4" fill="#14151a" stroke="#14151a" stroke-width="0.9"/><use href="#opanzerfaustFired4" fill="#3a3d3e"/><g clip-path="url(#cpanzerfaustFired4)"><use href="#opanzerfaustFired4" fill="#6d7274" stroke="#3a3d3e" stroke-width="1.84" filter="url(#gpanzerfaustFired4)" opacity=".85"/><use href="#opanzerfaustFired4" fill="none" stroke="#17191b" stroke-width="0.8" filter="url(#rpanzerfaustFired4)"/><path data-name="light" d="M0 13V20" fill="none" stroke="#afaca1" stroke-width="0.4" opacity="0.8"/></g></g></g>
-<g id="faust" transform="translate(150 155)">
-<g data-name="tube"><defs><path id="ofaust1" d="M-2.3 -20H2.3Q3.3 -20 3.3 -19V19Q3.3 20 2.3 20H-2.3Q-3.3 20 -3.3 19V-19Q-3.3 -20 -2.3 -20Z"/><clipPath id="cfaust1"><use href="#ofaust1"/></clipPath><filter id="rfaust1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.858"/></filter><filter id="gfaust1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.287"/></filter></defs><use href="#ofaust1" fill="#4f5b2e"/><g clip-path="url(#cfaust1)"><use href="#ofaust1" fill="#92956f" stroke="#4f5b2e" stroke-width="4.554" filter="url(#gfaust1)" opacity=".85"/><use href="#ofaust1" fill="none" stroke="#282e21" stroke-width="1.98" filter="url(#rfaust1)"/><path data-name="light" d="M-0.726 -19H-0.396Q0.264 -19 0.264 -18.34V18.34Q0.264 19 -0.396 19H-0.726Q-1.386 19 -1.386 18.34V-18.34Q-1.386 -19 -0.726 -19Z" fill="#b8b694" opacity="0.5"/></g></g>
-<g data-name="band"><defs><path id="ofaust2" d="M-2.7 -18.6H2.7Q3.7 -18.6 3.7 -17.6V-17.6Q3.7 -16.6 2.7 -16.6H-2.7Q-3.7 -16.6 -3.7 -17.6V-17.6Q-3.7 -18.6 -2.7 -18.6Z"/><clipPath id="cfaust2"><use href="#ofaust2"/></clipPath><filter id="rfaust2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gfaust2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#ofaust2" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#ofaust2" fill="#4f5b2e"/><g clip-path="url(#cfaust2)"><use href="#ofaust2" fill="#92956f" stroke="#4f5b2e" stroke-width="2.53" filter="url(#gfaust2)" opacity=".85"/><use href="#ofaust2" fill="none" stroke="#282e21" stroke-width="1.1" filter="url(#rfaust2)"/></g></g>
-<g data-name="muzzle"><defs><path id="ofaust3" d="M-2.8 17.3H2.8Q3.8 17.3 3.8 18.3V18.9Q3.8 19.9 2.8 19.9H-2.8Q-3.8 19.9 -3.8 18.9V18.3Q-3.8 17.3 -2.8 17.3Z"/><clipPath id="cfaust3"><use href="#ofaust3"/></clipPath><filter id="rfaust3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gfaust3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#ofaust3" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#ofaust3" fill="#4f5b2e"/><g clip-path="url(#cfaust3)"><use href="#ofaust3" fill="#92956f" stroke="#4f5b2e" stroke-width="2.53" filter="url(#gfaust3)" opacity=".85"/><use href="#ofaust3" fill="none" stroke="#282e21" stroke-width="1.1" filter="url(#rfaust3)"/></g></g><path data-name="patch" d="M-2.2 19.4A2.2 0.7 0 1 1 2.2 19.4A2.2 0.7 0 1 1 -2.2 19.4Z" fill="#14151a" opacity="0.8"/><path data-name="soot" d="M-2.8 11H2.8Q3.3 11 3.3 11.5V16.5Q3.3 17 2.8 17H-2.8Q-3.3 17 -3.3 16.5V11.5Q-3.3 11 -2.8 11Z" fill="#2a2a1c" opacity="0.4"/>
-<g data-name="sight"><defs><path id="ofaust4" d="M-0.8 -4H0.8Q1.4 -4 1.4 -3.4V4.4Q1.4 5 0.8 5H-0.8Q-1.4 5 -1.4 4.4V-3.4Q-1.4 -4 -0.8 -4Z"/><clipPath id="cfaust4"><use href="#ofaust4"/></clipPath><filter id="rfaust4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gfaust4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#ofaust4" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#ofaust4" fill="#3a3d3e"/><g clip-path="url(#cfaust4)"><use href="#ofaust4" fill="#6d7274" stroke="#3a3d3e" stroke-width="2.07" filter="url(#gfaust4)" opacity=".85"/><use href="#ofaust4" fill="none" stroke="#17191b" stroke-width="0.9" filter="url(#rfaust4)"/><path data-name="light" d="M0 -3V4" fill="none" stroke="#afaca1" stroke-width="0.4" opacity="0.8"/></g></g></g>
-<g id="flareTube" transform="translate(250 155)">
-<g data-name="case"><defs><path id="oflareTube1" d="M-2.7 -13H2.7Q3.5 -13 3.5 -12.2V12.2Q3.5 13 2.7 13H-2.7Q-3.5 13 -3.5 12.2V-12.2Q-3.5 -13 -2.7 -13Z"/><clipPath id="cflareTube1"><use href="#oflareTube1"/></clipPath><filter id="rflareTube1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.91"/></filter><filter id="gflareTube1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.365"/></filter></defs><use href="#oflareTube1" fill="#74726f"/><g clip-path="url(#cflareTube1)"><use href="#oflareTube1" fill="#a9a397" stroke="#74726f" stroke-width="4.83" filter="url(#gflareTube1)" opacity=".85"/><use href="#oflareTube1" fill="none" stroke="#37373d" stroke-width="2.1" filter="url(#rflareTube1)"/><path data-name="light" d="M-0.77 -12H-0.42Q0.28 -12 0.28 -11.3V11.3Q0.28 12 -0.42 12H-0.77Q-1.47 12 -1.47 11.3V-11.3Q-1.47 -12 -0.77 -12Z" fill="#c7bfae" opacity="0.5"/></g></g>
-<g data-name="grip"><defs><path id="oflareTube2" d="M-3.1 -13.4H3.1Q3.9 -13.4 3.9 -12.6V-0.8Q3.9 0.0 3.1 0.0H-3.1Q-3.9 0.0 -3.9 -0.8V-12.6Q-3.9 -13.4 -3.1 -13.4Z"/><clipPath id="cflareTube2"><use href="#oflareTube2"/></clipPath><filter id="rflareTube2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.7"/></filter><filter id="gflareTube2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.05"/></filter></defs><use href="#oflareTube2" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#oflareTube2" fill="#7a5228"/><g clip-path="url(#cflareTube2)"><use href="#oflareTube2" fill="#ad8f6b" stroke="#7a5228" stroke-width="4.14" filter="url(#gflareTube2)" opacity=".85"/><use href="#oflareTube2" fill="none" stroke="#3a2a1f" stroke-width="1.8" filter="url(#rflareTube2)"/><path data-name="seam" d="M-3.9 -9.4Q0 -8.7 3.9 -9.4" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-3.9 -6.6Q0 -5.9 3.9 -6.6" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-3.9 -3.8Q0 -3.1 3.9 -3.8" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-3.9 -1.6Q0 -0.9 3.9 -1.6" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/></g></g>
-<g data-name="rim"><defs><path id="oflareTube3" d="M-2.8 10.3H2.8Q3.8 10.3 3.8 11.3V11.5Q3.8 12.5 2.8 12.5H-2.8Q-3.8 12.5 -3.8 11.5V11.3Q-3.8 10.3 -2.8 10.3Z"/><clipPath id="cflareTube3"><use href="#oflareTube3"/></clipPath><filter id="rflareTube3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gflareTube3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#oflareTube3" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#oflareTube3" fill="#74726f"/><g clip-path="url(#cflareTube3)"><use href="#oflareTube3" fill="#a9a397" stroke="#74726f" stroke-width="2.53" filter="url(#gflareTube3)" opacity=".85"/><use href="#oflareTube3" fill="none" stroke="#37373d" stroke-width="1.1" filter="url(#rflareTube3)"/></g></g><path data-name="seam" d="M-3.4 5H3.4" fill="none" stroke="#46464c" stroke-width="0.5" opacity="0.95"/></g>
-<g id="flarePistol" transform="translate(350 155)">
-<g data-name="grip"><defs><path id="oflarePistol1" d="M-2.00 -3.00C-1.23 -3.67 1.38 -3.67 2.20 -3.00C3.02 -2.33 2.85 -0.23 2.90 1.00C2.95 2.23 3.25 3.80 2.50 4.40C1.75 5.00 -0.78 5.17 -1.60 4.60C-2.42 4.03 -2.33 2.27 -2.40 1.00C-2.47 -0.27 -2.77 -2.33 -2.00 -3.00Z"/><clipPath id="cflarePistol1"><use href="#oflarePistol1"/></clipPath><filter id="rflarePistol1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter><filter id="gflarePistol1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.9"/></filter></defs><use href="#oflarePistol1" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#oflarePistol1" fill="#7a5228"/><g clip-path="url(#cflarePistol1)"><use href="#oflarePistol1" fill="#ad8f6b" stroke="#7a5228" stroke-width="3.68" filter="url(#gflarePistol1)" opacity=".85"/><use href="#oflarePistol1" fill="none" stroke="#3a2a1f" stroke-width="1.6" filter="url(#rflarePistol1)"/><path data-name="seam" d="M-1.4 .6L2 1" fill="none" stroke="#35271e" stroke-width="0.4" opacity="0.95"/><path data-name="seam" d="M-1.5 2.4L2 2.8" fill="none" stroke="#35271e" stroke-width="0.4" opacity="0.95"/></g></g>
-<g data-name="barrel"><defs><path id="oflarePistol2" d="M-2.3 -20.6H2.3Q3.3 -20.6 3.3 -19.6V-5.0Q3.3 -4.0 2.3 -4.0H-2.3Q-3.3 -4.0 -3.3 -5.0V-19.6Q-3.3 -20.6 -2.3 -20.6Z"/><clipPath id="cflarePistol2"><use href="#oflarePistol2"/></clipPath><filter id="rflarePistol2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.858"/></filter><filter id="gflarePistol2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.287"/></filter></defs><use href="#oflarePistol2" fill="#14151a" stroke="#14151a" stroke-width="0.6"/><use href="#oflarePistol2" fill="#74726f"/><g clip-path="url(#cflarePistol2)"><use href="#oflarePistol2" fill="#a9a397" stroke="#74726f" stroke-width="4.554" filter="url(#gflarePistol2)" opacity=".85"/><use href="#oflarePistol2" fill="none" stroke="#37373d" stroke-width="1.98" filter="url(#rflarePistol2)"/><path data-name="light" d="M-0.726 -19.6H-0.396Q0.264 -19.6 0.264 -18.94V-5.66Q0.264 -5.0 -0.396 -5.0H-0.726Q-1.386 -5.0 -1.386 -5.66V-18.94Q-1.386 -19.6 -0.726 -19.6Z" fill="#c7bfae" opacity="0.5"/></g></g>
-<g data-name="muzzle"><defs><path id="oflarePistol3" d="M-2.7 -20.7H2.7Q3.7 -20.7 3.7 -19.7V-19.5Q3.7 -18.5 2.7 -18.5H-2.7Q-3.7 -18.5 -3.7 -19.5V-19.7Q-3.7 -20.7 -2.7 -20.7Z"/><clipPath id="cflarePistol3"><use href="#oflarePistol3"/></clipPath><filter id="rflarePistol3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gflarePistol3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#oflarePistol3" fill="#14151a" stroke="#14151a" stroke-width="1.1"/><use href="#oflarePistol3" fill="#74726f"/><g clip-path="url(#cflarePistol3)"><use href="#oflarePistol3" fill="#a9a397" stroke="#74726f" stroke-width="2.53" filter="url(#gflarePistol3)" opacity=".85"/><use href="#oflarePistol3" fill="none" stroke="#37373d" stroke-width="1.1" filter="url(#rflarePistol3)"/></g></g>
-<g data-name="breech"><defs><path id="oflarePistol4" d="M-2.5 -7.4H2.5Q3.5 -7.4 3.5 -6.4V-3.2Q3.5 -2.2 2.5 -2.2H-2.5Q-3.5 -2.2 -3.5 -3.2V-6.4Q-3.5 -7.4 -2.5 -7.4Z"/><clipPath id="cflarePistol4"><use href="#oflarePistol4"/></clipPath><filter id="rflarePistol4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gflarePistol4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#oflarePistol4" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#oflarePistol4" fill="#3a3d3e"/><g clip-path="url(#cflarePistol4)"><use href="#oflarePistol4" fill="#6d7274" stroke="#3a3d3e" stroke-width="2.76" filter="url(#gflarePistol4)" opacity=".85"/><use href="#oflarePistol4" fill="none" stroke="#17191b" stroke-width="1.2" filter="url(#rflarePistol4)"/><path data-name="light" d="M-2 -6.4H1.6" fill="none" stroke="#afaca1" stroke-width="0.5" opacity="0.8"/></g></g><path data-name="trigger guard" d="M2.7 -2.6Q5 -1.6 4 .8" fill="none" stroke="#26282a" stroke-width="1" opacity="1"/></g>
-<g id="flarePistolUp" transform="translate(50 255)">
-<g data-name="grip"><defs><path id="oflarePistolUp1" d="M-2.20 0.00C-1.38 -0.67 1.38 -0.67 2.20 0.00C3.02 0.67 2.70 2.90 2.70 4.00C2.70 5.10 3.02 6.17 2.20 6.60C1.38 7.03 -1.38 7.03 -2.20 6.60C-3.02 6.17 -2.70 5.10 -2.70 4.00C-2.70 2.90 -3.02 0.67 -2.20 0.00Z"/><clipPath id="cflarePistolUp1"><use href="#oflarePistolUp1"/></clipPath><filter id="rflarePistolUp1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter><filter id="gflarePistolUp1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.9"/></filter></defs><use href="#oflarePistolUp1" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#oflarePistolUp1" fill="#7a5228"/><g clip-path="url(#cflarePistolUp1)"><use href="#oflarePistolUp1" fill="#ad8f6b" stroke="#7a5228" stroke-width="3.68" filter="url(#gflarePistolUp1)" opacity=".85"/><use href="#oflarePistolUp1" fill="none" stroke="#3a2a1f" stroke-width="1.6" filter="url(#rflarePistolUp1)"/><path data-name="seam" d="M-2 3.8H2" fill="none" stroke="#35271e" stroke-width="0.4" opacity="0.95"/></g></g>
-<g data-name="barrel"><defs><path id="oflarePistolUp2" d="M-4.1 -4A4.1 4.1 0 1 1 4.1 -4A4.1 4.1 0 1 1 -4.1 -4Z"/><clipPath id="cflarePistolUp2"><use href="#oflarePistolUp2"/></clipPath><filter id="rflarePistolUp2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gflarePistolUp2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#oflarePistolUp2" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#oflarePistolUp2" fill="#74726f"/><g clip-path="url(#cflarePistolUp2)"><use href="#oflarePistolUp2" fill="#a9a397" stroke="#74726f" stroke-width="3.68" filter="url(#gflarePistolUp2)" opacity=".85"/><use href="#oflarePistolUp2" fill="none" stroke="#37373d" stroke-width="1.6" filter="url(#rflarePistolUp2)"/></g></g>
-<g data-name="bore"><defs><path id="oflarePistolUp3" d="M-2.4 -4A2.4 2.4 0 1 1 2.4 -4A2.4 2.4 0 1 1 -2.4 -4Z"/><clipPath id="cflarePistolUp3"><use href="#oflarePistolUp3"/></clipPath><filter id="rflarePistolUp3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gflarePistolUp3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#oflarePistolUp3" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#oflarePistolUp3" fill="#26282a"/><g clip-path="url(#cflarePistolUp3)"><use href="#oflarePistolUp3" fill="#565b5e" stroke="#26282a" stroke-width="1.84" filter="url(#gflarePistolUp3)" opacity=".85"/><use href="#oflarePistolUp3" fill="none" stroke="#0f1011" stroke-width="0.8" filter="url(#rflarePistolUp3)"/></g></g><path data-name="patch" d="M-1.6 -3.8A1.6 1.7 0 1 1 1.6 -3.8A1.6 1.7 0 1 1 -1.6 -3.8Z" fill="#08090a" opacity="1"/><path data-name="light" d="M-3 -6A4 4 0 0 1 .4 -7.6" fill="none" stroke="#e8ebea" stroke-width="0.7" opacity="0.9"/></g>
-<g id="paper" transform="translate(150 255)">
-<g data-name="sheet"><defs><path id="opaper1" d="M-7 -9.4L6.6 -9.6L7.1 9.2L-6.8 9.6Z"/><clipPath id="cpaper1"><use href="#opaper1"/></clipPath><filter id="rpaper1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.8"/></filter><filter id="gpaper1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.2"/></filter></defs><use href="#opaper1" fill="#e9e6d8"/><g clip-path="url(#cpaper1)"><use href="#opaper1" fill="#fbfaf4" stroke="#e9e6d8" stroke-width="2.76" filter="url(#gpaper1)" opacity=".85"/><use href="#opaper1" fill="none" stroke="#b9b3a0" stroke-width="1.2" filter="url(#rpaper1)"/><path data-name="writing" d="M-5 -6.0h9" fill="none" stroke="#4a4a50" stroke-width="0.7" opacity="0.8"/><path data-name="writing" d="M-5 -3.5h10.4" fill="none" stroke="#4a4a50" stroke-width="0.7" opacity="0.8"/><path data-name="writing" d="M-5 -1.0h7" fill="none" stroke="#4a4a50" stroke-width="0.7" opacity="0.8"/><path data-name="writing" d="M-5 1.5h10" fill="none" stroke="#4a4a50" stroke-width="0.7" opacity="0.8"/><path data-name="writing" d="M-5 4.0h8.4" fill="none" stroke="#4a4a50" stroke-width="0.7" opacity="0.8"/><path data-name="writing" d="M-5 6.5h4" fill="none" stroke="#4a4a50" stroke-width="0.7" opacity="0.8"/><path data-name="seam" d="M-7 .4L7 0" fill="none" stroke="#a59f8c" stroke-width="0.4" opacity="0.95"/><path data-name="turned corner" d="M6.8 9.4L2.6 9.5L7 5.4Z" fill="#cfcab8" opacity="1"/></g></g></g>
-<g id="map" transform="translate(250 255)">
-<g data-name="sheet"><defs><path id="omap1" d="M-23.8 -20.6H23.8Q24.6 -20.6 24.6 -19.8V19.8Q24.6 20.6 23.8 20.6H-23.8Q-24.6 20.6 -24.6 19.8V-19.8Q-24.6 -20.6 -23.8 -20.6Z"/><clipPath id="cmap1"><use href="#omap1"/></clipPath><filter id="rmap1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.8"/></filter><filter id="gmap1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.2"/></filter></defs><use href="#omap1" fill="#e9e6d8"/><g clip-path="url(#cmap1)"><use href="#omap1" fill="#fbfaf4" stroke="#e9e6d8" stroke-width="3.68" filter="url(#gmap1)" opacity=".85"/><use href="#omap1" fill="none" stroke="#b9b3a0" stroke-width="1.6" filter="url(#rmap1)"/>
-<g data-name="sea"><defs><path id="omap2" d="M-22.3 -18.6H22.3Q22.6 -18.6 22.6 -18.3V18.3Q22.6 18.6 22.3 18.6H-22.3Q-22.6 18.6 -22.6 18.3V-18.3Q-22.6 -18.6 -22.3 -18.6Z"/><clipPath id="cmap2"><use href="#omap2"/></clipPath><filter id="rmap2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.2"/></filter><filter id="gmap2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.8"/></filter></defs><use href="#omap2" fill="#2f6d94"/><g clip-path="url(#cmap2)"><use href="#omap2" fill="#4c8cb2" stroke="#2f6d94" stroke-width="3.68" filter="url(#gmap2)" opacity=".85"/><use href="#omap2" fill="none" stroke="#24587a" stroke-width="1.6" filter="url(#rmap2)"/><path data-name="shore" d="M-26.00 -20.00C-23.17 -23.83 -11.33 -21.67 -9.00 -20.00C-6.67 -18.33 -12.50 -12.83 -12.00 -10.00C-11.50 -7.17 -5.83 -5.33 -6.00 -3.00C-6.17 -0.67 -9.67 3.00 -13.00 4.00C-16.33 5.00 -23.83 7.00 -26.00 3.00C-28.17 -1.00 -28.83 -16.17 -26.00 -20.00Z" fill="#d3c79c" opacity="1"/><path data-name="land" d="M-24.51 -18.03C-22.07 -21.25 -11.89 -19.43 -9.89 -18.03C-7.88 -16.63 -12.90 -12.01 -12.47 -9.63C-12.04 -7.25 -7.16 -5.71 -7.31 -3.75C-7.45 -1.79 -10.46 1.29 -13.33 2.13C-16.19 2.97 -22.64 4.65 -24.51 1.29C-26.37 -2.07 -26.94 -14.81 -24.51 -18.03Z" fill="#7c9a4a" opacity="1"/><path data-name="contour" d="M-20.67 -13.83C-19.25 -15.75 -13.33 -14.67 -12.17 -13.83C-11.00 -13.00 -13.92 -10.25 -13.67 -8.83C-13.42 -7.42 -10.58 -6.50 -10.67 -5.33C-10.75 -4.17 -12.50 -2.33 -14.17 -1.83C-15.83 -1.33 -19.58 -0.33 -20.67 -2.33C-21.75 -4.33 -22.08 -11.92 -20.67 -13.83Z" fill="none" stroke="#5b7535" stroke-width="0.5" opacity="0.8"/><path data-name="shore" d="M8.00 -21.00C10.33 -22.67 22.17 -23.17 25.00 -21.00C27.83 -18.83 26.33 -10.50 25.00 -8.00C23.67 -5.50 19.33 -5.50 17.00 -6.00C14.67 -6.50 12.50 -8.50 11.00 -11.00C9.50 -13.50 5.67 -19.33 8.00 -21.00Z" fill="#d3c79c" opacity="1"/><path data-name="land" d="M9.29 -19.78C11.29 -21.18 21.47 -21.60 23.91 -19.78C26.34 -17.96 25.05 -10.96 23.91 -8.86C22.76 -6.76 19.03 -6.76 17.03 -7.18C15.02 -7.60 13.16 -9.28 11.87 -11.38C10.58 -13.48 7.28 -18.38 9.29 -19.78Z" fill="#7c9a4a" opacity="1"/><path data-name="contour" d="M12.60 -17.20C13.77 -18.03 19.68 -18.28 21.10 -17.20C22.52 -16.12 21.77 -11.95 21.10 -10.70C20.43 -9.45 18.27 -9.45 17.10 -9.70C15.93 -9.95 14.85 -10.95 14.10 -12.20C13.35 -13.45 11.43 -16.37 12.60 -17.20Z" fill="none" stroke="#5b7535" stroke-width="0.5" opacity="0.8"/><path data-name="shore" d="M-20.00 21.00C-26.33 19.17 -15.83 12.17 -13.00 10.00C-10.17 7.83 -5.83 7.50 -3.00 8.00C-0.17 8.50 1.33 12.50 4.00 13.00C6.67 13.50 9.50 10.33 13.00 11.00C16.50 11.67 23.00 15.33 25.00 17.00C27.00 18.67 32.50 20.33 25.00 21.00C17.50 21.67 -13.67 22.83 -20.00 21.00Z" fill="#d3c79c" opacity="1"/><path data-name="land" d="M-16.58 19.95C-22.03 18.41 -13.00 12.53 -10.56 10.71C-8.12 8.89 -4.40 8.61 -1.96 9.03C0.48 9.45 1.77 12.81 4.06 13.23C6.35 13.65 8.79 10.99 11.80 11.55C14.81 12.11 20.40 15.19 22.12 16.59C23.84 17.99 28.57 19.39 22.12 19.95C15.67 20.51 -11.13 21.49 -16.58 19.95Z" fill="#7c9a4a" opacity="1"/><path data-name="contour" d="M-7.79 17.71C-10.95 16.80 -5.70 13.30 -4.29 12.21C-2.87 11.13 -0.70 10.96 0.71 11.21C2.13 11.46 2.88 13.46 4.21 13.71C5.55 13.96 6.96 12.38 8.71 12.71C10.46 13.05 13.71 14.88 14.71 15.71C15.71 16.55 18.46 17.38 14.71 17.71C10.96 18.05 -4.62 18.63 -7.79 17.71Z" fill="none" stroke="#5b7535" stroke-width="0.5" opacity="0.8"/></g></g><path data-name="grid" d="M-11.4 -18.6V18.6" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M0 -18.6V18.6" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M11.4 -18.6V18.6" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M-22.6 -9.4H22.6" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M-22.6 0H22.6" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M-22.6 9.4H22.6" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="route" d="M-15 -9Q-8 -1 -9 6Q-8 12 -3 12" fill="none" stroke="#b3241c" stroke-width="1.3" opacity="1" stroke-dasharray="3 1.8"/><path data-name="mark" d="M10 -1L15.6 5.4M15.6 -1L10 5.4" fill="none" stroke="#b3241c" stroke-width="1.6" opacity="1"/><path data-name="seam" d="M0 -20.6V20.6" fill="none" stroke="#a59f8c" stroke-width="0.6" opacity="0.95"/><path data-name="fold's shadow" d="M0 -20.6H3V20.6H0Z" fill="#10202c" opacity="0.14"/></g></g></g>
-<g id="handset" transform="translate(350 255)"><g transform="translate(0 0) rotate(-28)">
-<g data-name="handle"><defs><path id="ohandset1" d="M-0.3 -6H0.3Q1.7 -6 1.7 -4.6V4.6Q1.7 6 0.3 6H-0.3Q-1.7 6 -1.7 4.6V-4.6Q-1.7 -6 -0.3 -6Z"/><clipPath id="chandset1"><use href="#ohandset1"/></clipPath><filter id="rhandset1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="ghandset1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#ohandset1" fill="#26282a"/><g clip-path="url(#chandset1)"><use href="#ohandset1" fill="#565b5e" stroke="#26282a" stroke-width="2.76" filter="url(#ghandset1)" opacity=".85"/><use href="#ohandset1" fill="none" stroke="#0f1011" stroke-width="1.2" filter="url(#rhandset1)"/></g></g><path data-name="light" d="M-.4 -4V4" fill="none" stroke="#d5cdbb" stroke-width="0.6" opacity="0.8"/>
-<g data-name="ear and mouth piece"><defs><path id="ohandset2" d="M-2.8 -6.2A3.1 2.6 0 1 1 3.4 -6.2A3.1 2.6 0 1 1 -2.8 -6.2Z"/><clipPath id="chandset2"><use href="#ohandset2"/></clipPath><filter id="rhandset2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="ghandset2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#ohandset2" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#ohandset2" fill="#26282a"/><g clip-path="url(#chandset2)"><use href="#ohandset2" fill="#565b5e" stroke="#26282a" stroke-width="2.53" filter="url(#ghandset2)" opacity=".85"/><use href="#ohandset2" fill="none" stroke="#0f1011" stroke-width="1.1" filter="url(#rhandset2)"/><path data-name="light" d="M-1.4 -7.2Q.2 -8.1 1.8 -7.2" fill="none" stroke="#a29f95" stroke-width="0.5" opacity="0.8"/></g></g>
-<g data-name="ear and mouth piece"><defs><path id="ohandset3" d="M-2.8 6.2A3.1 2.6 0 1 1 3.4 6.2A3.1 2.6 0 1 1 -2.8 6.2Z"/><clipPath id="chandset3"><use href="#ohandset3"/></clipPath><filter id="rhandset3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="ghandset3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#ohandset3" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#ohandset3" fill="#26282a"/><g clip-path="url(#chandset3)"><use href="#ohandset3" fill="#565b5e" stroke="#26282a" stroke-width="2.53" filter="url(#ghandset3)" opacity=".85"/><use href="#ohandset3" fill="none" stroke="#0f1011" stroke-width="1.1" filter="url(#rhandset3)"/><path data-name="light" d="M-1.4 5.2Q.2 4.3 1.8 5.2" fill="none" stroke="#a29f95" stroke-width="0.5" opacity="0.8"/></g></g></g></g>
-<g id="binoculars" transform="translate(50 355)"><g transform="translate(-5 0)">
-<g data-name="barrel"><defs><path id="obinoculars1" d="M0.00 -9.40C0.87 -9.40 2.10 -9.93 2.60 -9.20C3.10 -8.47 2.78 -6.20 3.00 -5.00C3.22 -3.80 3.72 -4.23 3.90 -2.00C4.08 0.23 4.75 6.57 4.10 8.40C3.45 10.23 1.37 9.00 0.00 9.00C-1.37 9.00 -3.45 10.23 -4.10 8.40C-4.75 6.57 -4.08 0.23 -3.90 -2.00C-3.72 -4.23 -3.22 -3.80 -3.00 -5.00C-2.78 -6.20 -3.10 -8.47 -2.60 -9.20C-2.10 -9.93 -0.87 -9.40 0.00 -9.40Z"/><clipPath id="cbinoculars1"><use href="#obinoculars1"/></clipPath><filter id="rbinoculars1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.7"/></filter><filter id="gbinoculars1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.05"/></filter></defs><use href="#obinoculars1" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#obinoculars1" fill="#26282a"/><g clip-path="url(#cbinoculars1)"><use href="#obinoculars1" fill="#565b5e" stroke="#26282a" stroke-width="4.14" filter="url(#gbinoculars1)" opacity=".85"/><use href="#obinoculars1" fill="none" stroke="#0f1011" stroke-width="1.8" filter="url(#rbinoculars1)"/><path data-name="light" d="M-1.6 -1V6.6" fill="none" stroke="#a29f95" stroke-width="0.8" opacity="0.8"/><path data-name="seam" d="M-4 -2.4Q0 -1.4 4 -2.4" fill="none" stroke="#0b0c0d" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-4 5.6Q0 6.6 4 5.6" fill="none" stroke="#0b0c0d" stroke-width="0.5" opacity="0.95"/></g></g>
-<g data-name="lens"><defs><path id="obinoculars2" d="M-3.3 8.2A3.3 1.3 0 1 1 3.3 8.2A3.3 1.3 0 1 1 -3.3 8.2Z"/><clipPath id="cbinoculars2"><use href="#obinoculars2"/></clipPath><filter id="rbinoculars2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gbinoculars2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#obinoculars2" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#obinoculars2" fill="#4d6d80"/><g clip-path="url(#cbinoculars2)"><use href="#obinoculars2" fill="#91a0a1" stroke="#4d6d80" stroke-width="1.38" filter="url(#gbinoculars2)" opacity=".85"/><use href="#obinoculars2" fill="none" stroke="#273544" stroke-width="0.6" filter="url(#rbinoculars2)"/></g></g><path data-name="light" d="M-1.8 7.8Q-.6 7.3 .6 7.4" fill="none" stroke="#d5cdbb" stroke-width="0.4" opacity="0.8"/></g><g transform="translate(5 0)">
-<g data-name="barrel"><defs><path id="obinoculars3" d="M0.00 -9.40C0.87 -9.40 2.10 -9.93 2.60 -9.20C3.10 -8.47 2.78 -6.20 3.00 -5.00C3.22 -3.80 3.72 -4.23 3.90 -2.00C4.08 0.23 4.75 6.57 4.10 8.40C3.45 10.23 1.37 9.00 0.00 9.00C-1.37 9.00 -3.45 10.23 -4.10 8.40C-4.75 6.57 -4.08 0.23 -3.90 -2.00C-3.72 -4.23 -3.22 -3.80 -3.00 -5.00C-2.78 -6.20 -3.10 -8.47 -2.60 -9.20C-2.10 -9.93 -0.87 -9.40 0.00 -9.40Z"/><clipPath id="cbinoculars3"><use href="#obinoculars3"/></clipPath><filter id="rbinoculars3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.7"/></filter><filter id="gbinoculars3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.05"/></filter></defs><use href="#obinoculars3" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#obinoculars3" fill="#26282a"/><g clip-path="url(#cbinoculars3)"><use href="#obinoculars3" fill="#565b5e" stroke="#26282a" stroke-width="4.14" filter="url(#gbinoculars3)" opacity=".85"/><use href="#obinoculars3" fill="none" stroke="#0f1011" stroke-width="1.8" filter="url(#rbinoculars3)"/><path data-name="light" d="M-1.6 -1V6.6" fill="none" stroke="#a29f95" stroke-width="0.8" opacity="0.8"/><path data-name="seam" d="M-4 -2.4Q0 -1.4 4 -2.4" fill="none" stroke="#0b0c0d" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-4 5.6Q0 6.6 4 5.6" fill="none" stroke="#0b0c0d" stroke-width="0.5" opacity="0.95"/></g></g>
-<g data-name="lens"><defs><path id="obinoculars4" d="M-3.3 8.2A3.3 1.3 0 1 1 3.3 8.2A3.3 1.3 0 1 1 -3.3 8.2Z"/><clipPath id="cbinoculars4"><use href="#obinoculars4"/></clipPath><filter id="rbinoculars4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gbinoculars4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#obinoculars4" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#obinoculars4" fill="#4d6d80"/><g clip-path="url(#cbinoculars4)"><use href="#obinoculars4" fill="#91a0a1" stroke="#4d6d80" stroke-width="1.38" filter="url(#gbinoculars4)" opacity=".85"/><use href="#obinoculars4" fill="none" stroke="#273544" stroke-width="0.6" filter="url(#rbinoculars4)"/></g></g><path data-name="light" d="M-1.8 7.8Q-.6 7.3 .6 7.4" fill="none" stroke="#d5cdbb" stroke-width="0.4" opacity="0.8"/></g>
-<g data-name="hinge"><defs><path id="obinoculars5" d="M-1.4 -5.4H1.4Q2.6 -5.4 2.6 -4.2V0.8Q2.6 2.0 1.4 2.0H-1.4Q-2.6 2.0 -2.6 0.8V-4.2Q-2.6 -5.4 -1.4 -5.4Z"/><clipPath id="cbinoculars5"><use href="#obinoculars5"/></clipPath><filter id="rbinoculars5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gbinoculars5" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#obinoculars5" fill="#14151a" stroke="#14151a" stroke-width="1.0"/><use href="#obinoculars5" fill="#3a3d3e"/><g clip-path="url(#cbinoculars5)"><use href="#obinoculars5" fill="#6d7274" stroke="#3a3d3e" stroke-width="2.76" filter="url(#gbinoculars5)" opacity=".85"/><use href="#obinoculars5" fill="none" stroke="#17191b" stroke-width="1.2" filter="url(#rbinoculars5)"/></g></g>
-<g data-name="focus wheel"><defs><path id="obinoculars6" d="M-1.5 -1.8A1.5 1.5 0 1 1 1.5 -1.8A1.5 1.5 0 1 1 -1.5 -1.8Z"/><clipPath id="cbinoculars6"><use href="#obinoculars6"/></clipPath><filter id="rbinoculars6" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gbinoculars6" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#obinoculars6" fill="#14151a" stroke="#14151a" stroke-width="0.8"/><use href="#obinoculars6" fill="#959b9d"/><g clip-path="url(#cbinoculars6)"><use href="#obinoculars6" fill="#f0f3f2" stroke="#959b9d" stroke-width="1.61" filter="url(#gbinoculars6)" opacity=".85"/><use href="#obinoculars6" fill="none" stroke="#3a3f42" stroke-width="0.7" filter="url(#rbinoculars6)"/></g></g></g>
-<g id="pistol" transform="translate(150 355)">
-<g data-name="slide"><defs><path id="opistol1" d="M-1.3 -7.6H1.3Q1.9 -7.6 1.9 -7.0V6.8Q1.9 7.4 1.3 7.4H-1.3Q-1.9 7.4 -1.9 6.8V-7.0Q-1.9 -7.6 -1.3 -7.6Z"/><clipPath id="cpistol1"><use href="#opistol1"/></clipPath><filter id="rpistol1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gpistol1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#opistol1" fill="#3a3d3e"/><g clip-path="url(#cpistol1)"><use href="#opistol1" fill="#6d7274" stroke="#3a3d3e" stroke-width="2.76" filter="url(#gpistol1)" opacity=".85"/><use href="#opistol1" fill="none" stroke="#17191b" stroke-width="1.2" filter="url(#rpistol1)"/><path data-name="light" d="M-.7 -6.6V3" fill="none" stroke="#afaca1" stroke-width="0.6" opacity="0.8"/><path data-name="port" d="M0.6 -3H1.4Q1.7 -3 1.7 -2.7V0.1Q1.7 0.4 1.4 0.4H0.6Q0.3 0.4 0.3 0.1V-2.7Q0.3 -3 0.6 -3Z" fill="#14151a" opacity="0.9"/><path data-name="seam" d="M-1.9 3.6H1.9" fill="none" stroke="#121416" stroke-width="0.3" opacity="0.95"/><path data-name="seam" d="M-1.9 4.5H1.9" fill="none" stroke="#121416" stroke-width="0.3" opacity="0.95"/><path data-name="seam" d="M-1.9 5.4H1.9" fill="none" stroke="#121416" stroke-width="0.3" opacity="0.95"/><path data-name="seam" d="M-1.9 6.3H1.9" fill="none" stroke="#121416" stroke-width="0.3" opacity="0.95"/></g></g><path data-name="sight" d="M-0.3 -7.4H0.3Q0.4 -7.4 0.4 -7.3V-6.3Q0.4 -6.2 0.3 -6.2H-0.3Q-0.4 -6.2 -0.4 -6.3V-7.3Q-0.4 -7.4 -0.3 -7.4Z" fill="#0d0e0f" opacity="1"/></g>
-<g id="knife" transform="translate(250 355)">
-<g data-name="handle"><defs><path id="oknife1" d="M-0.8 -8.2H0.8Q2 -8.2 2 -7V5.6Q2 6.8 0.8 6.8H-0.8Q-2 6.8 -2 5.6V-7Q-2 -8.2 -0.8 -8.2Z"/><clipPath id="cknife1"><use href="#oknife1"/></clipPath><filter id="rknife1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.5"/></filter><filter id="gknife1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.75"/></filter></defs><use href="#oknife1" fill="#7a5228"/><g clip-path="url(#cknife1)"><use href="#oknife1" fill="#ad8f6b" stroke="#7a5228" stroke-width="3.22" filter="url(#gknife1)" opacity=".85"/><use href="#oknife1" fill="none" stroke="#3a2a1f" stroke-width="1.4" filter="url(#rknife1)"/><path data-name="seam" d="M-2 -5.6Q0 -5.0 2 -5.6" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-2 -3Q0 -2.4 2 -3" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-2 -0.4Q0 0.2 2 -0.4" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-2 2.2Q0 2.8 2 2.2" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/><path data-name="seam" d="M-2 4.8Q0 5.4 2 4.8" fill="none" stroke="#35271e" stroke-width="0.5" opacity="0.95"/></g></g>
-<g data-name="blade"><defs><path id="oknife2" d="M-1.9 8H1.9L1.8 16.6Q1.4 20 -.7 22.4Q-1.9 20.6 -1.9 18Z"/><clipPath id="cknife2"><use href="#oknife2"/></clipPath><filter id="rknife2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.4"/></filter><filter id="gknife2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6"/></filter></defs><use href="#oknife2" fill="#959b9d"/><g clip-path="url(#cknife2)"><use href="#oknife2" fill="#f0f3f2" stroke="#959b9d" stroke-width="2.3" filter="url(#gknife2)" opacity=".85"/><use href="#oknife2" fill="none" stroke="#3a3f42" stroke-width="1" filter="url(#rknife2)"/><path data-name="edge" d="M.2 8H1.9L1.8 16.6Q1.4 20 -.7 22.4Q.3 19 .2 16Z" fill="#eef1f0" opacity="0.8"/><path data-name="seam" d="M-.7 9.4V16" fill="none" stroke="#33383b" stroke-width="0.5" opacity="0.95"/></g></g>
-<g data-name="guard"><defs><path id="oknife3" d="M-3.0 6.6H3.0Q3.7 6.6 3.7 7.3V7.9Q3.7 8.6 3.0 8.6H-3.0Q-3.7 8.6 -3.7 7.9V7.3Q-3.7 6.6 -3.0 6.6Z"/><clipPath id="cknife3"><use href="#oknife3"/></clipPath><filter id="rknife3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gknife3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#oknife3" fill="#14151a" stroke="#14151a" stroke-width="0.9"/><use href="#oknife3" fill="#b08d3f"/><g clip-path="url(#cknife3)"><use href="#oknife3" fill="#ceb479" stroke="#b08d3f" stroke-width="1.61" filter="url(#gknife3)" opacity=".85"/><use href="#oknife3" fill="none" stroke="#504328" stroke-width="0.7" filter="url(#rknife3)"/></g></g></g>
-<g id="radio" transform="translate(350 355)">
-<g data-name="case"><defs><path id="oradio1" d="M-9.6 -6.8H9.6Q11 -6.8 11 -5.4V5.4Q11 6.8 9.6 6.8H-9.6Q-11 6.8 -11 5.4V-5.4Q-11 -6.8 -9.6 -6.8Z"/><clipPath id="cradio1"><use href="#oradio1"/></clipPath><filter id="rradio1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.9"/></filter><filter id="gradio1" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.35"/></filter></defs><use href="#oradio1" fill="#5f6234"/><g clip-path="url(#cradio1)"><use href="#oradio1" fill="#9f9c76" stroke="#5f6234" stroke-width="5.06" filter="url(#gradio1)" opacity=".85"/><use href="#oradio1" fill="none" stroke="#383b27" stroke-width="2.2" filter="url(#rradio1)"/><path data-name="seam" d="M-11 -3.2H11" fill="none" stroke="#353826" stroke-width="0.6" opacity="0.95"/><path data-name="light" d="M-9.8 -5.6H9.8" fill="none" stroke="#cac3a2" stroke-width="0.6" opacity="0.8"/><path data-name="strap" d="M-5.6 -6.8H-3.6Q-3.4 -6.8 -3.4 -6.6V6.6Q-3.4 6.8 -3.6 6.8H-5.6Q-5.8 6.8 -5.8 6.6V-6.6Q-5.8 -6.8 -5.6 -6.8Z" fill="#3b3c1e" opacity="0.95"/><path data-name="stitching" d="M-4.6 -6V6" fill="none" stroke="#bcb693" stroke-width="0.35" opacity="0.9" stroke-dasharray="1.1 1.1"/><path data-name="strap" d="M4.2 -6.8H6.2Q6.4 -6.8 6.4 -6.6V6.6Q6.4 6.8 6.2 6.8H4.2Q4 6.8 4 6.6V-6.6Q4 -6.8 4.2 -6.8Z" fill="#3b3c1e" opacity="0.95"/><path data-name="stitching" d="M5.2 -6V6" fill="none" stroke="#bcb693" stroke-width="0.35" opacity="0.9" stroke-dasharray="1.1 1.1"/>
-<g data-name="knob"><defs><path id="oradio2" d="M-9.6 2A1.2 1.2 0 1 1 -7.2 2A1.2 1.2 0 1 1 -9.6 2Z"/><clipPath id="cradio2"><use href="#oradio2"/></clipPath><filter id="rradio2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.2"/></filter><filter id="gradio2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter></defs><use href="#oradio2" fill="#14151a" stroke="#14151a" stroke-width="0.6"/><use href="#oradio2" fill="#26282a"/><g clip-path="url(#cradio2)"><use href="#oradio2" fill="#565b5e" stroke="#26282a" stroke-width="1.15" filter="url(#gradio2)" opacity=".85"/><use href="#oradio2" fill="none" stroke="#0f1011" stroke-width="0.5" filter="url(#rradio2)"/></g></g>
-<g data-name="knob"><defs><path id="oradio3" d="M-1.3 2A1.7 1.7 0 1 1 2.1 2A1.7 1.7 0 1 1 -1.3 2Z"/><clipPath id="cradio3"><use href="#oradio3"/></clipPath><filter id="rradio3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter><filter id="gradio3" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.45"/></filter></defs><use href="#oradio3" fill="#14151a" stroke="#14151a" stroke-width="0.6"/><use href="#oradio3" fill="#26282a"/><g clip-path="url(#cradio3)"><use href="#oradio3" fill="#565b5e" stroke="#26282a" stroke-width="1.38" filter="url(#gradio3)" opacity=".85"/><use href="#oradio3" fill="none" stroke="#0f1011" stroke-width="0.6" filter="url(#rradio3)"/></g></g>
-<g data-name="plug"><defs><path id="oradio4" d="M7.6 2A1.2 1.2 0 1 1 10.0 2A1.2 1.2 0 1 1 7.6 2Z"/><clipPath id="cradio4"><use href="#oradio4"/></clipPath><filter id="rradio4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.2"/></filter><filter id="gradio4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.3"/></filter></defs><use href="#oradio4" fill="#14151a" stroke="#14151a" stroke-width="0.6"/><use href="#oradio4" fill="#b08d3f"/><g clip-path="url(#cradio4)"><use href="#oradio4" fill="#ceb479" stroke="#b08d3f" stroke-width="1.15" filter="url(#gradio4)" opacity=".85"/><use href="#oradio4" fill="none" stroke="#504328" stroke-width="0.5" filter="url(#rradio4)"/></g></g></g></g></g>
+<g id="mortar" transform="translate(50 55)"><defs><clipPath id="umortar1"><path d="M-8.7 2.8A9.8 6.6 0 1 1 10.9 2.8A9.8 6.6 0 1 1 -8.7 2.8Z"/><path d="M-0.8 3.6H3.4Q3.9 3.6 3.9 4.1V19.5Q3.9 20.0 3.4 20.0H-0.8Q-1.3 20.0 -1.3 19.5V4.1Q-1.3 3.6 -0.8 3.6Z"/><path d="M-2.9 22.8A4.2 3.4 0 1 1 5.5 22.8A4.2 3.4 0 1 1 -2.9 22.8Z"/></clipPath></defs><g clip-path="url(#umortar1)"><path d="M-8.7 2.8A9.8 6.6 0 1 1 10.9 2.8A9.8 6.6 0 1 1 -8.7 2.8Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><radialGradient id="tmortar2" gradientUnits="userSpaceOnUse" cx="2.4" cy="1.5" r="12"><stop offset="0" stop-color="#fcfcfc"/><stop offset="0.22" stop-color="#d2d2d2"/><stop offset="0.42" stop-color="#a4a4a4"/><stop offset="0.62" stop-color="#7a7a7a"/><stop offset="0.82" stop-color="#4c4c4c"/><stop offset="1" stop-color="#242424"/></radialGradient></defs><path data-name="bell" d="M-8.7 2.8A9.8 6.6 0 1 1 10.9 2.8A9.8 6.6 0 1 1 -8.7 2.8Z" fill="url(#tmortar2)"/><path d="M-0.8 3.6H3.4Q3.9 3.6 3.9 4.1V19.5Q3.9 20.0 3.4 20.0H-0.8Q-1.3 20.0 -1.3 19.5V4.1Q-1.3 3.6 -0.8 3.6Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><radialGradient id="tmortar3" gradientUnits="userSpaceOnUse" cx="2" cy="13.4" r="8.8"><stop offset="0" stop-color="#f6f6f6"/><stop offset="0.3" stop-color="#dadada"/><stop offset="0.5" stop-color="#a8a8a8"/><stop offset="0.72" stop-color="#767676"/><stop offset="1" stop-color="#333333"/></radialGradient></defs><path data-name="tube" d="M-0.8 3.6H3.4Q3.9 3.6 3.9 4.1V19.5Q3.9 20.0 3.4 20.0H-0.8Q-1.3 20.0 -1.3 19.5V4.1Q-1.3 3.6 -0.8 3.6Z" fill="url(#tmortar3)"/><path d="M-2.9 22.8A4.2 3.4 0 1 1 5.5 22.8A4.2 3.4 0 1 1 -2.9 22.8Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><radialGradient id="tmortar4" gradientUnits="userSpaceOnUse" cx="2" cy="22.8" r="4.2"><stop offset="0" stop-color="#484b4a"/><stop offset="1" stop-color="#2a2c2b"/></radialGradient></defs><path data-name="cup" d="M-2.9 22.8A4.2 3.4 0 1 1 5.5 22.8A4.2 3.4 0 1 1 -2.9 22.8Z" fill="url(#tmortar4)"/></g></g>
+<g id="shell" transform="translate(150 55)"><defs><clipPath id="ushell1"><path d="M-3.3 0.5A3.7 4.2 0 1 1 4.1 0.5A3.7 4.2 0 1 1 -3.3 0.5Z"/></clipPath></defs><g clip-path="url(#ushell1)"><path d="M-3.3 0.5A3.7 4.2 0 1 1 4.1 0.5A3.7 4.2 0 1 1 -3.3 0.5Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><radialGradient id="tshell2" gradientUnits="userSpaceOnUse" cx="1" cy="1" r="4.6"><stop offset="0" stop-color="#a4a67c"/><stop offset="0.5" stop-color="#959a6e"/><stop offset="1" stop-color="#7a825a"/></radialGradient></defs><path data-name="shell" d="M-3.3 0.5A3.7 4.2 0 1 1 4.1 0.5A3.7 4.2 0 1 1 -3.3 0.5Z" fill="url(#tshell2)"/></g></g>
+<g id="bazooka" transform="translate(250 55)"><defs><clipPath id="ubazooka1"><path d="M-4.0 -44H4.6Q5.3 -44 5.3 -43.3V44.1Q5.3 44.8 4.6 44.8H-4.0Q-4.7 44.8 -4.7 44.1V-43.3Q-4.7 -44 -4.0 -44Z"/></clipPath></defs><g clip-path="url(#ubazooka1)"><path d="M-4.0 -44H4.6Q5.3 -44 5.3 -43.3V44.1Q5.3 44.8 4.6 44.8H-4.0Q-4.7 44.8 -4.7 44.1V-43.3Q-4.7 -44 -4.0 -44Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><linearGradient id="tbazooka2" gradientUnits="userSpaceOnUse" x1="0" y1="-44" x2="0" y2="44.8"><stop offset="0" stop-color="#3b4f31"/><stop offset="0.17" stop-color="#485331"/><stop offset="0.3" stop-color="#5c5832"/><stop offset="0.5" stop-color="#655a32"/><stop offset="0.7" stop-color="#5c5832"/><stop offset="0.83" stop-color="#485331"/><stop offset="1" stop-color="#3b4f31"/></linearGradient></defs><path data-name="tube" d="M-4.0 -44H4.6Q5.3 -44 5.3 -43.3V44.1Q5.3 44.8 4.6 44.8H-4.0Q-4.7 44.8 -4.7 44.1V-43.3Q-4.7 -44 -4.0 -44Z" fill="url(#tbazooka2)"/></g><path data-name="joint" d="M-4.7 -10.2H5.3" fill="none" stroke="#333333" stroke-width="2" opacity="1"/><path data-name="fitting" d="M-1.9 -28H3.8Q4.4 -28 4.4 -27.4V-13.6Q4.4 -13 3.8 -13H-1.9Q-2.5 -13 -2.5 -13.6V-27.4Q-2.5 -28 -1.9 -28Z" fill="#333333" opacity="1"/><defs><radialGradient id="tbazooka3" gradientUnits="userSpaceOnUse" cx="0.95" cy="-20.5" r="5.5"><stop offset="0" stop-color="#655a32"/><stop offset="0.5" stop-color="#5a5732"/><stop offset="1" stop-color="#3f5031"/></radialGradient></defs><path data-name="fitting" d="M-0.3 -26H2.2Q2.4 -26 2.4 -25.8V-15.2Q2.4 -15 2.2 -15H-0.3Q-0.5 -15 -0.5 -15.2V-25.8Q-0.5 -26 -0.3 -26Z" fill="url(#tbazooka3)"/><path data-name="fitting" d="M-2.9 22H2.9Q3.5 22 3.5 22.6V37.4Q3.5 38 2.9 38H-2.9Q-3.5 38 -3.5 37.4V22.6Q-3.5 22 -2.9 22Z" fill="#333333" opacity="1"/><defs><radialGradient id="tbazooka4" gradientUnits="userSpaceOnUse" cx="0.0" cy="30.0" r="6.0"><stop offset="0" stop-color="#655a32"/><stop offset="0.5" stop-color="#5a5732"/><stop offset="1" stop-color="#3f5031"/></radialGradient></defs><path data-name="fitting" d="M-1.3 24H1.3Q1.5 24 1.5 24.2V35.8Q1.5 36 1.3 36H-1.3Q-1.5 36 -1.5 35.8V24.2Q-1.5 24 -1.3 24Z" fill="url(#tbazooka4)"/></g>
+<g id="bazookaFired" transform="translate(350 55)"><defs><clipPath id="ubazookaFired1"><path d="M-4.0 -44H4.6Q5.3 -44 5.3 -43.3V44.1Q5.3 44.8 4.6 44.8H-4.0Q-4.7 44.8 -4.7 44.1V-43.3Q-4.7 -44 -4.0 -44Z"/></clipPath></defs><g clip-path="url(#ubazookaFired1)"><path d="M-4.0 -44H4.6Q5.3 -44 5.3 -43.3V44.1Q5.3 44.8 4.6 44.8H-4.0Q-4.7 44.8 -4.7 44.1V-43.3Q-4.7 -44 -4.0 -44Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><linearGradient id="tbazookaFired2" gradientUnits="userSpaceOnUse" x1="0" y1="-44" x2="0" y2="44.8"><stop offset="0" stop-color="#3b4f31"/><stop offset="0.17" stop-color="#485331"/><stop offset="0.3" stop-color="#5c5832"/><stop offset="0.5" stop-color="#655a32"/><stop offset="0.7" stop-color="#5c5832"/><stop offset="0.83" stop-color="#485331"/><stop offset="1" stop-color="#3b4f31"/></linearGradient></defs><path data-name="tube" d="M-4.0 -44H4.6Q5.3 -44 5.3 -43.3V44.1Q5.3 44.8 4.6 44.8H-4.0Q-4.7 44.8 -4.7 44.1V-43.3Q-4.7 -44 -4.0 -44Z" fill="url(#tbazookaFired2)"/></g><path data-name="joint" d="M-4.7 -10.2H5.3" fill="none" stroke="#333333" stroke-width="2" opacity="1"/></g>
+<g id="panzerfaust" transform="translate(50 155)">
+<g data-name="tube"><defs><path id="opanzerfaust1" d="M-1.7 0H1.7Q2.5 0 2.5 0.8V29.7Q2.5 30.5 1.7 30.5H-1.7Q-2.5 30.5 -2.5 29.7V0.8Q-2.5 0 -1.7 0Z"/><clipPath id="cpanzerfaust1"><use href="#opanzerfaust1"/></clipPath></defs><defs><linearGradient id="tpanzerfaust1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#545637"/><stop offset="0.42" stop-color="#9b9b6a"/><stop offset="1" stop-color="#545637"/></linearGradient></defs><path d="M-1.7 0H1.7Q2.5 0 2.5 0.8V29.7Q2.5 30.5 1.7 30.5H-1.7Q-2.5 30.5 -2.5 29.7V0.8Q-2.5 0 -1.7 0Z" fill="url(#tpanzerfaust1)"/><g clip-path="url(#cpanzerfaust1)"></g></g>
+<g data-name="band"><defs><path id="opanzerfaust2" d="M-2.0 2.1H2.0Q2.9 2.1 2.9 3.0V3Q2.9 3.9 2.0 3.9H-2.0Q-2.9 3.9 -2.9 3V3.0Q-2.9 2.1 -2.0 2.1Z"/><clipPath id="cpanzerfaust2"><use href="#opanzerfaust2"/></clipPath></defs><use href="#opanzerfaust2" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tpanzerfaust2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#545637"/><stop offset="0.42" stop-color="#9b9b6a"/><stop offset="1" stop-color="#545637"/></linearGradient></defs><path d="M-2.0 2.1H2.0Q2.9 2.1 2.9 3.0V3Q2.9 3.9 2.0 3.9H-2.0Q-2.9 3.9 -2.9 3V3.0Q-2.9 2.1 -2.0 2.1Z" fill="url(#tpanzerfaust2)"/><g clip-path="url(#cpanzerfaust2)"></g></g>
+<g data-name="muzzle"><defs><path id="opanzerfaust3" d="M-2.0 27.4H2.0Q3.0 27.4 3.0 28.4V28.8Q3.0 29.8 2.0 29.8H-2.0Q-3.0 29.8 -3.0 28.8V28.4Q-3.0 27.4 -2.0 27.4Z"/><clipPath id="cpanzerfaust3"><use href="#opanzerfaust3"/></clipPath></defs><use href="#opanzerfaust3" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tpanzerfaust3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#545637"/><stop offset="0.42" stop-color="#9b9b6a"/><stop offset="1" stop-color="#545637"/></linearGradient></defs><path d="M-2.0 27.4H2.0Q3.0 27.4 3.0 28.4V28.8Q3.0 29.8 2.0 29.8H-2.0Q-3.0 29.8 -3.0 28.8V28.4Q-3.0 27.4 -2.0 27.4Z" fill="url(#tpanzerfaust3)"/><g clip-path="url(#cpanzerfaust3)"></g></g>
+<g data-name="sight"><defs><path id="opanzerfaust4" d="M-0.7 12H0.7Q1.2 12 1.2 12.5V20.5Q1.2 21 0.7 21H-0.7Q-1.2 21 -1.2 20.5V12.5Q-1.2 12 -0.7 12Z"/><clipPath id="cpanzerfaust4"><use href="#opanzerfaust4"/></clipPath></defs><use href="#opanzerfaust4" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tpanzerfaust4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#242728"/><stop offset="0.42" stop-color="#5a5e5f"/><stop offset="1" stop-color="#242728"/></linearGradient></defs><path d="M-0.7 12H0.7Q1.2 12 1.2 12.5V20.5Q1.2 21 0.7 21H-0.7Q-1.2 21 -1.2 20.5V12.5Q-1.2 12 -0.7 12Z" fill="url(#tpanzerfaust4)"/><g clip-path="url(#cpanzerfaust4)"></g></g>
+<g data-name="charge"><defs><path id="opanzerfaust5" d="M0.00 29.20C0.73 29.20 1.30 28.67 2.20 29.40C3.10 30.13 4.73 32.43 5.40 33.60C6.07 34.77 6.33 35.27 6.20 36.40C6.07 37.53 5.35 38.67 4.60 40.40C3.85 42.13 2.37 45.43 1.70 46.80C1.03 48.17 0.88 48.27 0.60 48.60C0.32 48.93 0.20 48.80 0.00 48.80C-0.20 48.80 -0.32 48.93 -0.60 48.60C-0.88 48.27 -1.03 48.17 -1.70 46.80C-2.37 45.43 -3.85 42.13 -4.60 40.40C-5.35 38.67 -6.07 37.53 -6.20 36.40C-6.33 35.27 -6.07 34.77 -5.40 33.60C-4.73 32.43 -3.10 30.13 -2.20 29.40C-1.30 28.67 -0.73 29.20 0.00 29.20Z"/><clipPath id="cpanzerfaust5"><use href="#opanzerfaust5"/></clipPath></defs><use href="#opanzerfaust5" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><radialGradient id="tpanzerfaust5" cx=".48" cy=".46" r=".62"><stop offset="0" stop-color="#9b9b6a"/><stop offset="1" stop-color="#545637"/></radialGradient></defs><path d="M0.00 29.20C0.73 29.20 1.30 28.67 2.20 29.40C3.10 30.13 4.73 32.43 5.40 33.60C6.07 34.77 6.33 35.27 6.20 36.40C6.07 37.53 5.35 38.67 4.60 40.40C3.85 42.13 2.37 45.43 1.70 46.80C1.03 48.17 0.88 48.27 0.60 48.60C0.32 48.93 0.20 48.80 0.00 48.80C-0.20 48.80 -0.32 48.93 -0.60 48.60C-0.88 48.27 -1.03 48.17 -1.70 46.80C-2.37 45.43 -3.85 42.13 -4.60 40.40C-5.35 38.67 -6.07 37.53 -6.20 36.40C-6.33 35.27 -6.07 34.77 -5.40 33.60C-4.73 32.43 -3.10 30.13 -2.20 29.40C-1.30 28.67 -0.73 29.20 0.00 29.20Z" fill="url(#tpanzerfaust5)"/><g clip-path="url(#cpanzerfaust5)"></g></g></g>
+<g id="panzerfaustFired" transform="translate(150 155)">
+<g data-name="tube"><defs><path id="opanzerfaustFired1" d="M-1.7 0H1.7Q2.5 0 2.5 0.8V29.7Q2.5 30.5 1.7 30.5H-1.7Q-2.5 30.5 -2.5 29.7V0.8Q-2.5 0 -1.7 0Z"/><clipPath id="cpanzerfaustFired1"><use href="#opanzerfaustFired1"/></clipPath></defs><defs><linearGradient id="tpanzerfaustFired1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#545637"/><stop offset="0.42" stop-color="#9b9b6a"/><stop offset="1" stop-color="#545637"/></linearGradient></defs><path d="M-1.7 0H1.7Q2.5 0 2.5 0.8V29.7Q2.5 30.5 1.7 30.5H-1.7Q-2.5 30.5 -2.5 29.7V0.8Q-2.5 0 -1.7 0Z" fill="url(#tpanzerfaustFired1)"/><g clip-path="url(#cpanzerfaustFired1)"></g></g>
+<g data-name="band"><defs><path id="opanzerfaustFired2" d="M-2.0 2.1H2.0Q2.9 2.1 2.9 3.0V3Q2.9 3.9 2.0 3.9H-2.0Q-2.9 3.9 -2.9 3V3.0Q-2.9 2.1 -2.0 2.1Z"/><clipPath id="cpanzerfaustFired2"><use href="#opanzerfaustFired2"/></clipPath></defs><use href="#opanzerfaustFired2" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tpanzerfaustFired2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#545637"/><stop offset="0.42" stop-color="#9b9b6a"/><stop offset="1" stop-color="#545637"/></linearGradient></defs><path d="M-2.0 2.1H2.0Q2.9 2.1 2.9 3.0V3Q2.9 3.9 2.0 3.9H-2.0Q-2.9 3.9 -2.9 3V3.0Q-2.9 2.1 -2.0 2.1Z" fill="url(#tpanzerfaustFired2)"/><g clip-path="url(#cpanzerfaustFired2)"></g></g>
+<g data-name="muzzle"><defs><path id="opanzerfaustFired3" d="M-2.0 27.4H2.0Q3.0 27.4 3.0 28.4V28.8Q3.0 29.8 2.0 29.8H-2.0Q-3.0 29.8 -3.0 28.8V28.4Q-3.0 27.4 -2.0 27.4Z"/><clipPath id="cpanzerfaustFired3"><use href="#opanzerfaustFired3"/></clipPath></defs><use href="#opanzerfaustFired3" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tpanzerfaustFired3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#545637"/><stop offset="0.42" stop-color="#9b9b6a"/><stop offset="1" stop-color="#545637"/></linearGradient></defs><path d="M-2.0 27.4H2.0Q3.0 27.4 3.0 28.4V28.8Q3.0 29.8 2.0 29.8H-2.0Q-3.0 29.8 -3.0 28.8V28.4Q-3.0 27.4 -2.0 27.4Z" fill="url(#tpanzerfaustFired3)"/><g clip-path="url(#cpanzerfaustFired3)"></g></g>
+<g data-name="sight"><defs><path id="opanzerfaustFired4" d="M-0.7 12H0.7Q1.2 12 1.2 12.5V20.5Q1.2 21 0.7 21H-0.7Q-1.2 21 -1.2 20.5V12.5Q-1.2 12 -0.7 12Z"/><clipPath id="cpanzerfaustFired4"><use href="#opanzerfaustFired4"/></clipPath></defs><use href="#opanzerfaustFired4" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tpanzerfaustFired4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#242728"/><stop offset="0.42" stop-color="#5a5e5f"/><stop offset="1" stop-color="#242728"/></linearGradient></defs><path d="M-0.7 12H0.7Q1.2 12 1.2 12.5V20.5Q1.2 21 0.7 21H-0.7Q-1.2 21 -1.2 20.5V12.5Q-1.2 12 -0.7 12Z" fill="url(#tpanzerfaustFired4)"/><g clip-path="url(#cpanzerfaustFired4)"></g></g></g>
+<g id="faust" transform="translate(250 155)"><defs><clipPath id="ufaust1"><path d="M-1.7 -20H3.6Q4 -20 4 -19.6V19.8Q4 20.2 3.6 20.2H-1.7Q-2.1 20.2 -2.1 19.8V-19.6Q-2.1 -20 -1.7 -20Z"/></clipPath></defs><g clip-path="url(#ufaust1)"><path d="M-1.7 -20H3.6Q4 -20 4 -19.6V19.8Q4 20.2 3.6 20.2H-1.7Q-2.1 20.2 -2.1 19.8V-19.6Q-2.1 -20 -1.7 -20Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><linearGradient id="tfaust2" gradientUnits="userSpaceOnUse" x1="0" y1="-18" x2="0" y2="23"><stop offset="0" stop-color="#665f33"/><stop offset="0.45" stop-color="#57562f"/><stop offset="1" stop-color="#394f31"/></linearGradient></defs><path data-name="tube" d="M-1.7 -20H3.6Q4 -20 4 -19.6V19.8Q4 20.2 3.6 20.2H-1.7Q-2.1 20.2 -2.1 19.8V-19.6Q-2.1 -20 -1.7 -20Z" fill="url(#tfaust2)"/></g></g>
+<g id="flareTube" transform="translate(350 155)"><path data-name="catch" d="M4.2 -7.8H5.0Q5.2 -7.8 5.2 -7.6V-7.0Q5.2 -6.8 5.0 -6.8H4.2Q4 -6.8 4 -7.0V-7.6Q4 -7.8 4.2 -7.8Z" fill="#333333" opacity="1"/><path data-name="catch" d="M-4.6 -6.6H-4.1Q-3.9 -6.6 -3.9 -6.4V-5.8Q-3.9 -5.6 -4.1 -5.6H-4.6Q-4.8 -5.6 -4.8 -5.8V-6.4Q-4.8 -6.6 -4.6 -6.6Z" fill="#333333" opacity="1"/><defs><clipPath id="uflareTube1"><path d="M-3.6 -10H3.6Q4 -10 4 -9.6V-5.4Q4 -5 3.6 -5H-3.6Q-4 -5 -4 -5.4V-9.6Q-4 -10 -3.6 -10Z"/><path d="M-2.6 -3H2.6Q3 -3 3 -2.6V11.6Q3 12 2.6 12H-2.6Q-3 12 -3 11.6V-2.6Q-3 -3 -2.6 -3Z"/></clipPath></defs><g clip-path="url(#uflareTube1)"><path d="M-3.6 -10H3.6Q4 -10 4 -9.6V-5.4Q4 -5 3.6 -5H-3.6Q-4 -5 -4 -5.4V-9.6Q-4 -10 -3.6 -10Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><linearGradient id="tflareTube2" gradientUnits="userSpaceOnUse" x1="-4" y1="0" x2="4" y2="0"><stop offset="0" stop-color="#a57e33"/><stop offset="0.5" stop-color="#69451f"/><stop offset="1" stop-color="#a57e33"/></linearGradient></defs><path data-name="breech" d="M-3.6 -10H3.6Q4 -10 4 -9.6V-5.4Q4 -5 3.6 -5H-3.6Q-4 -5 -4 -5.4V-9.6Q-4 -10 -3.6 -10Z" fill="url(#tflareTube2)"/><path d="M-2.6 -3H2.6Q3 -3 3 -2.6V11.6Q3 12 2.6 12H-2.6Q-3 12 -3 11.6V-2.6Q-3 -3 -2.6 -3Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><radialGradient id="tflareTube3" gradientUnits="userSpaceOnUse" cx="0.4" cy="3.4" r="9.5"><stop offset="0" stop-color="#5e5650"/><stop offset="0.5" stop-color="#726d6a"/><stop offset="1" stop-color="#908d8e"/></radialGradient></defs><path data-name="barrel" d="M-2.6 -3H2.6Q3 -3 3 -2.6V11.6Q3 12 2.6 12H-2.6Q-3 12 -3 11.6V-2.6Q-3 -3 -2.6 -3Z" fill="url(#tflareTube3)"/></g></g>
+<g id="flarePistol" transform="translate(50 255)"><path data-name="hammer and trigger guard" d="M-3.80 3.40L-6.00 4.40L-5.00 2.40L-6.80 0.70L-3.80 1.00Z" fill="#333333" opacity="1"/><path data-name="its dark side" d="M-3.5 -18.5H1.9Q2.4 -18.5 2.4 -18.0V-5.1Q2.4 -4.6 1.9 -4.6H-3.5Q-4 -4.6 -4 -5.1V-18.0Q-4 -18.5 -3.5 -18.5Z" fill="#333333" opacity="1"/><defs><clipPath id="uflarePistol1"><path d="M-3.5 -18.3H0.7Q1.0 -18.3 1.0 -18.0V-5.2Q1.0 -4.9 0.7 -4.9H-3.5Q-3.8 -4.9 -3.8 -5.2V-18.0Q-3.8 -18.3 -3.5 -18.3Z"/><path d="M1.70 4.40L0.00 5.00L-4.30 0.80L-3.90 -2.00L0.80 -1.80L1.80 0.10Z"/></clipPath></defs><g clip-path="url(#uflarePistol1)"><path d="M-3.5 -18.3H0.7Q1.0 -18.3 1.0 -18.0V-5.2Q1.0 -4.9 0.7 -4.9H-3.5Q-3.8 -4.9 -3.8 -5.2V-18.0Q-3.8 -18.3 -3.5 -18.3Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><linearGradient id="tflarePistol2" gradientUnits="userSpaceOnUse" x1="-2" y1="-17" x2="-2" y2="-4"><stop offset="0" stop-color="#7f7976"/><stop offset="0.5" stop-color="#757070"/><stop offset="1" stop-color="#6b6563"/></linearGradient></defs><path data-name="barrel" d="M-3.5 -18.3H0.7Q1.0 -18.3 1.0 -18.0V-5.2Q1.0 -4.9 0.7 -4.9H-3.5Q-3.8 -4.9 -3.8 -5.2V-18.0Q-3.8 -18.3 -3.5 -18.3Z" fill="url(#tflarePistol2)"/><path d="M1.70 4.40L0.00 5.00L-4.30 0.80L-3.90 -2.00L0.80 -1.80L1.80 0.10Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><radialGradient id="tflarePistol3" gradientUnits="userSpaceOnUse" cx="-1.6" cy="-0.6" r="5.4"><stop offset="0" stop-color="#66431e"/><stop offset="1" stop-color="#8a642b"/></radialGradient></defs><path data-name="grip" d="M1.70 4.40L0.00 5.00L-4.30 0.80L-3.90 -2.00L0.80 -1.80L1.80 0.10Z" fill="url(#tflarePistol3)"/></g></g>
+<g id="flarePistolUp" transform="translate(150 255)"><path data-name="frame" d="M-1.5 -4.6H6.1Q6.6 -4.6 6.6 -4.1V1.3Q6.6 1.8 6.1 1.8H-1.5Q-2 1.8 -2 1.3V-4.1Q-2 -4.6 -1.5 -4.6Z" fill="#333333" opacity="1"/><path data-name="trigger guard" d="M5.5 -1.4H6.9Q7.4 -1.4 7.4 -0.9V2.1Q7.4 2.6 6.9 2.6H5.5Q5 2.6 5 2.1V-0.9Q5 -1.4 5.5 -1.4Z" fill="#333333" opacity="1"/><defs><clipPath id="uflarePistolUp1"><path d="M-1.6 -6.4A3.1 2.8 0 1 1 4.6 -6.4A3.1 2.8 0 1 1 -1.6 -6.4Z"/><path d="M-1.8 -2H4.8Q5 -2 5 -1.8V0.8Q5 1 4.8 1H-1.8Q-2 1 -2 0.8V-1.8Q-2 -2 -1.8 -2Z"/></clipPath></defs><g clip-path="url(#uflarePistolUp1)"><path d="M-1.6 -6.4A3.1 2.8 0 1 1 4.6 -6.4A3.1 2.8 0 1 1 -1.6 -6.4Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><radialGradient id="tflarePistolUp2" gradientUnits="userSpaceOnUse" cx="1.5" cy="-6" r="3.2"><stop offset="0" stop-color="#5c5654"/><stop offset="1" stop-color="#8a8583"/></radialGradient></defs><path data-name="muzzle" d="M-1.6 -6.4A3.1 2.8 0 1 1 4.6 -6.4A3.1 2.8 0 1 1 -1.6 -6.4Z" fill="url(#tflarePistolUp2)"/><path d="M-1.8 -2H4.8Q5 -2 5 -1.8V0.8Q5 1 4.8 1H-1.8Q-2 1 -2 0.8V-1.8Q-2 -2 -1.8 -2Z" fill="none" stroke="#333333" stroke-width="4" opacity="1"/><defs><linearGradient id="tflarePistolUp3" gradientUnits="userSpaceOnUse" x1="-2" y1="0" x2="5" y2="0"><stop offset="0" stop-color="#a57e33"/><stop offset="0.5" stop-color="#69451f"/><stop offset="1" stop-color="#a57e33"/></linearGradient></defs><path data-name="breech" d="M-1.8 -2H4.8Q5 -2 5 -1.8V0.8Q5 1 4.8 1H-1.8Q-2 1 -2 0.8V-1.8Q-2 -2 -1.8 -2Z" fill="url(#tflarePistolUp3)"/></g><path data-name="bore" d="M0.3 -7H2.4Q2.9 -7 2.9 -6.5V-4.9Q2.9 -4.4 2.4 -4.4H0.3Q-0.2 -4.4 -0.2 -4.9V-6.5Q-0.2 -7 0.3 -7Z" fill="#000000" opacity="1"/></g>
+<g id="paper" transform="translate(250 255)">
+<g data-name="sheet"><defs><path id="opaper1" d="M-6.2 -10.2H6.8Q6.9 -10.2 6.9 -10.1V9.7Q6.9 9.8 6.8 9.8H-6.2Q-6.3 9.8 -6.3 9.7V-10.1Q-6.3 -10.2 -6.2 -10.2Z"/><clipPath id="cpaper1"><use href="#opaper1"/></clipPath></defs><use href="#opaper1" fill="#fdfdfb"/><g clip-path="url(#cpaper1)"></g></g><path data-name="writing" d="M-1.2 -3.1L4 -5M.8 2.5L4.8 3" fill="none" stroke="#333333" stroke-width="1.5" opacity="1"/></g>
+<g id="map" transform="translate(350 255)"><g transform="translate(-1.3 -1.9) scale(0.958 0.94)">
+<g data-name="sea"><defs><path id="omap1" d="M-23.2 -20H23.2Q24 -20 24 -19.2V19.2Q24 20 23.2 20H-23.2Q-24 20 -24 19.2V-19.2Q-24 -20 -23.2 -20Z"/><clipPath id="cmap1"><use href="#omap1"/></clipPath></defs><defs><radialGradient id="tmap1" cx=".48" cy=".46" r=".62"><stop offset="0" stop-color="#4180a7"/><stop offset="1" stop-color="#286084"/></radialGradient></defs><path d="M-23.2 -20H23.2Q24 -20 24 -19.2V19.2Q24 20 23.2 20H-23.2Q-24 20 -24 19.2V-19.2Q-24 -20 -23.2 -20Z" fill="url(#tmap1)"/><g clip-path="url(#cmap1)"><path data-name="shore" d="M-28.00 -24.00C-24.93 -28.50 -12.17 -26.33 -9.60 -24.00C-7.03 -21.67 -13.20 -13.50 -12.60 -10.00C-12.00 -6.50 -5.87 -5.40 -6.00 -3.00C-6.13 -0.60 -9.73 3.40 -13.40 4.40C-17.07 5.40 -25.57 7.73 -28.00 3.00C-30.43 -1.73 -31.07 -19.50 -28.00 -24.00Z" fill="#d3c79c" opacity="1"/><path data-name="land" d="M-26.36 -21.59C-23.72 -25.37 -12.74 -23.55 -10.53 -21.59C-8.33 -19.63 -13.63 -12.77 -13.11 -9.83C-12.60 -6.89 -7.32 -5.97 -7.44 -3.95C-7.55 -1.93 -10.65 1.43 -13.80 2.27C-16.95 3.11 -24.26 5.07 -26.36 1.09C-28.45 -2.89 -28.99 -17.81 -26.36 -21.59Z" fill="#7c9a4a" opacity="1"/><path data-name="contour" d="M-22.13 -16.47C-20.60 -18.72 -14.22 -17.63 -12.93 -16.47C-11.65 -15.30 -14.73 -11.22 -14.43 -9.47C-14.13 -7.72 -11.07 -7.17 -11.13 -5.97C-11.20 -4.77 -13.00 -2.77 -14.83 -2.27C-16.67 -1.77 -20.92 -0.60 -22.13 -2.97C-23.35 -5.33 -23.67 -14.22 -22.13 -16.47Z" fill="none" stroke="#5b7535" stroke-width="0.5" opacity="0.8"/><path data-name="shore" d="M8.00 -24.00C10.83 -26.17 24.67 -26.67 28.00 -24.00C31.33 -21.33 29.73 -11.00 28.00 -8.00C26.27 -5.00 20.43 -5.50 17.60 -6.00C14.77 -6.50 12.60 -8.00 11.00 -11.00C9.40 -14.00 5.17 -21.83 8.00 -24.00Z" fill="#d3c79c" opacity="1"/><path data-name="land" d="M9.47 -22.50C11.91 -24.32 23.81 -24.74 26.67 -22.50C29.54 -20.26 28.16 -11.58 26.67 -9.06C25.18 -6.54 20.17 -6.96 17.73 -7.38C15.29 -7.80 13.43 -9.06 12.05 -11.58C10.68 -14.10 7.04 -20.68 9.47 -22.50Z" fill="#7c9a4a" opacity="1"/><path data-name="contour" d="M13.26 -19.30C14.68 -20.38 21.59 -20.63 23.26 -19.30C24.93 -17.97 24.13 -12.80 23.26 -11.30C22.39 -9.80 19.48 -10.05 18.06 -10.30C16.64 -10.55 15.56 -11.30 14.76 -12.80C13.96 -14.30 11.84 -18.22 13.26 -19.30Z" fill="none" stroke="#5b7535" stroke-width="0.5" opacity="0.8"/><path data-name="shore" d="M-21.00 25.00C-27.93 22.57 -16.60 13.23 -13.60 10.40C-10.60 7.57 -5.93 7.50 -3.00 8.00C-0.07 8.50 1.33 12.90 4.00 13.40C6.67 13.90 9.00 10.40 13.00 11.00C17.00 11.60 25.50 14.67 28.00 17.00C30.50 19.33 36.17 23.67 28.00 25.00C19.83 26.33 -14.07 27.43 -21.00 25.00Z" fill="#d3c79c" opacity="1"/><path data-name="land" d="M-17.35 23.51C-23.31 21.47 -13.57 13.63 -10.99 11.25C-8.41 8.87 -4.39 8.81 -1.87 9.23C0.65 9.65 1.85 13.35 4.15 13.77C6.44 14.19 8.45 11.25 11.89 11.75C15.33 12.25 22.64 14.83 24.79 16.79C26.94 18.75 31.81 22.39 24.79 23.51C17.76 24.63 -11.39 25.55 -17.35 23.51Z" fill="#7c9a4a" opacity="1"/><path data-name="contour" d="M-7.97 20.34C-11.44 19.13 -5.77 14.46 -4.27 13.04C-2.77 11.63 -0.44 11.59 1.03 11.84C2.50 12.09 3.20 14.29 4.53 14.54C5.86 14.79 7.03 13.04 9.03 13.34C11.03 13.64 15.28 15.18 16.53 16.34C17.78 17.51 20.61 19.68 16.53 20.34C12.45 21.01 -4.50 21.56 -7.97 20.34Z" fill="none" stroke="#5b7535" stroke-width="0.5" opacity="0.8"/><path data-name="grid" d="M-12 -20V20" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M0 -20V20" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M12 -20V20" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M-24 -10H24" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M-24 0H24" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="grid" d="M-24 10H24" fill="none" stroke="#e9e6d8" stroke-width="0.35" opacity="0.4"/><path data-name="route" d="M-15 -9Q-8 -1 -9 6Q-8 12 -3 12" fill="none" stroke="#b3241c" stroke-width="1.5" opacity="1" stroke-dasharray="3 1.8"/><path data-name="mark" d="M10 -1L15.6 5.4M15.6 -1L10 5.4" fill="none" stroke="#b3241c" stroke-width="1.8" opacity="1"/><path data-name="fold" d="M0 -20.6V20.6" fill="none" stroke="#1d3a50" stroke-width="0.5" opacity="0.8"/><path data-name="fold's shadow" d="M0 -20.6H3V20.6H0Z" fill="#10202c" opacity="0.14"/></g></g></g><g transform="translate(-1.3 -1.9) scale(0.958 0.94)"><path data-name="border" d="M-23.2 -20H23.2Q24 -20 24 -19.2V19.2Q24 20 23.2 20H-23.2Q-24 20 -24 19.2V-19.2Q-24 -20 -23.2 -20Z" fill="none" stroke="#333333" stroke-width="1.2" opacity="1"/></g></g>
+<g id="handset" transform="translate(50 355)">
+<g data-name="handset"><defs><path id="ohandset1" d="M-2.5 -2.8H2.5Q2.8 -2.8 2.8 -2.5V2.5Q2.8 2.8 2.5 2.8H-2.5Q-2.8 2.8 -2.8 2.5V-2.5Q-2.8 -2.8 -2.5 -2.8Z"/><clipPath id="chandset1"><use href="#ohandset1"/></clipPath></defs><use href="#ohandset1" fill="#0a0a0a"/><g clip-path="url(#chandset1)"></g></g><path data-name="cord" d="M-0.8 -4.2H0.8Q1 -4.2 1 -4.0V-2.4Q1 -2.2 0.8 -2.2H-0.8Q-1 -2.2 -1 -2.4V-4.0Q-1 -4.2 -0.8 -4.2Z" fill="#333333" opacity="1"/></g>
+<g id="binoculars" transform="translate(150 355)">
+<g data-name="barrel"><defs><path id="obinoculars1" d="M-7.0 -13H-3.5Q-3.2 -13 -3.2 -12.7V7.1Q-3.2 7.4 -3.5 7.4H-7.0Q-7.3 7.4 -7.3 7.1V-12.7Q-7.3 -13 -7.0 -13Z"/><clipPath id="cbinoculars1"><use href="#obinoculars1"/></clipPath></defs><use href="#obinoculars1" fill="#353535"/><g clip-path="url(#cbinoculars1)"></g></g>
+<g data-name="barrel"><defs><path id="obinoculars2" d="M3.8 -13H7.3Q7.6 -13 7.6 -12.7V7.1Q7.6 7.4 7.3 7.4H3.8Q3.5 7.4 3.5 7.1V-12.7Q3.5 -13 3.8 -13Z"/><clipPath id="cbinoculars2"><use href="#obinoculars2"/></clipPath></defs><use href="#obinoculars2" fill="#353535"/><g clip-path="url(#cbinoculars2)"></g></g>
+<g data-name="bridge"><defs><path id="obinoculars3" d="M-3.7 -4.2H3.9Q4.2 -4.2 4.2 -3.9V-0.9Q4.2 -0.6 3.9 -0.6H-3.7Q-4 -0.6 -4 -0.9V-3.9Q-4 -4.2 -3.7 -4.2Z"/><clipPath id="cbinoculars3"><use href="#obinoculars3"/></clipPath></defs><use href="#obinoculars3" fill="#353535"/><g clip-path="url(#cbinoculars3)"></g></g><path data-name="hinge" d="M-2 -5H2Q2.8 -5 2.8 -4.2V-0.8Q2.8 0 2 0H-2Q-2.8 0 -2.8 -0.8V-4.2Q-2.8 -5 -2 -5Z" fill="#333333" opacity="1"/><path data-name="hinge" d="M-0.8 -3.8H0.8Q1.4 -3.8 1.4 -3.2V-1.8Q1.4 -1.2 0.8 -1.2H-0.8Q-1.4 -1.2 -1.4 -1.8V-3.2Q-1.4 -3.8 -0.8 -3.8Z" fill="#464646" opacity="1"/></g>
+<g id="pistol" transform="translate(250 355)">
+<g data-name="slide"><defs><path id="opistol1" d="M-1.3 -7.6H1.3Q1.9 -7.6 1.9 -7.0V6.8Q1.9 7.4 1.3 7.4H-1.3Q-1.9 7.4 -1.9 6.8V-7.0Q-1.9 -7.6 -1.3 -7.6Z"/><clipPath id="cpistol1"><use href="#opistol1"/></clipPath></defs><defs><linearGradient id="tpistol1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#242728"/><stop offset="0.42" stop-color="#5a5e5f"/><stop offset="1" stop-color="#242728"/></linearGradient></defs><path d="M-1.3 -7.6H1.3Q1.9 -7.6 1.9 -7.0V6.8Q1.9 7.4 1.3 7.4H-1.3Q-1.9 7.4 -1.9 6.8V-7.0Q-1.9 -7.6 -1.3 -7.6Z" fill="url(#tpistol1)"/><g clip-path="url(#cpistol1)"><path data-name="port" d="M0.6 -3H1.4Q1.7 -3 1.7 -2.7V0.1Q1.7 0.4 1.4 0.4H0.6Q0.3 0.4 0.3 0.1V-2.7Q0.3 -3 0.6 -3Z" fill="#14151a" opacity="0.9"/></g></g><path data-name="sight" d="M-0.3 -7.4H0.3Q0.4 -7.4 0.4 -7.3V-6.3Q0.4 -6.2 0.3 -6.2H-0.3Q-0.4 -6.2 -0.4 -6.3V-7.3Q-0.4 -7.4 -0.3 -7.4Z" fill="#0d0e0f" opacity="1"/></g>
+<g id="knife" transform="translate(350 355)">
+<g data-name="handle"><defs><path id="oknife1" d="M-0.8 -8.2H0.8Q2 -8.2 2 -7V5.6Q2 6.8 0.8 6.8H-0.8Q-2 6.8 -2 5.6V-7Q-2 -8.2 -0.8 -8.2Z"/><clipPath id="cknife1"><use href="#oknife1"/></clipPath></defs><defs><linearGradient id="tknife1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#523922"/><stop offset="0.42" stop-color="#9a7852"/><stop offset="1" stop-color="#523922"/></linearGradient></defs><path d="M-0.8 -8.2H0.8Q2 -8.2 2 -7V5.6Q2 6.8 0.8 6.8H-0.8Q-2 6.8 -2 5.6V-7Q-2 -8.2 -0.8 -8.2Z" fill="url(#tknife1)"/><g clip-path="url(#cknife1)"></g></g>
+<g data-name="blade"><defs><path id="oknife2" d="M-1.9 8H1.9L1.8 16.6Q1.4 20 -.7 22.4Q-1.9 20.6 -1.9 18Z"/><clipPath id="cknife2"><use href="#oknife2"/></clipPath></defs><defs><linearGradient id="tknife2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5d6265"/><stop offset="0.42" stop-color="#cdd2d2"/><stop offset="1" stop-color="#5d6265"/></linearGradient></defs><path d="M-1.9 8H1.9L1.8 16.6Q1.4 20 -.7 22.4Q-1.9 20.6 -1.9 18Z" fill="url(#tknife2)"/><g clip-path="url(#cknife2)"><path data-name="edge" d="M.2 8H1.9L1.8 16.6Q1.4 20 -.7 22.4Q.3 19 .2 16Z" fill="#eef1f0" opacity="0.8"/></g></g>
+<g data-name="guard"><defs><path id="oknife3" d="M-3.0 6.6H3.0Q3.7 6.6 3.7 7.3V7.9Q3.7 8.6 3.0 8.6H-3.0Q-3.7 8.6 -3.7 7.9V7.3Q-3.7 6.6 -3.0 6.6Z"/><clipPath id="cknife3"><use href="#oknife3"/></clipPath></defs><use href="#oknife3" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tknife3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#745f31"/><stop offset="0.42" stop-color="#c3a563"/><stop offset="1" stop-color="#745f31"/></linearGradient></defs><path d="M-3.0 6.6H3.0Q3.7 6.6 3.7 7.3V7.9Q3.7 8.6 3.0 8.6H-3.0Q-3.7 8.6 -3.7 7.9V7.3Q-3.7 6.6 -3.0 6.6Z" fill="url(#tknife3)"/><g clip-path="url(#cknife3)"></g></g></g>
+<g id="radio" transform="translate(50 455)">
+<g data-name="case"><defs><path id="oradio1" d="M-9.6 -6.8H9.6Q11 -6.8 11 -5.4V5.4Q11 6.8 9.6 6.8H-9.6Q-11 6.8 -11 5.4V-5.4Q-11 -6.8 -9.6 -6.8Z"/><clipPath id="cradio1"><use href="#oradio1"/></clipPath></defs><defs><radialGradient id="tradio1" cx=".48" cy=".46" r=".62"><stop offset="0" stop-color="#87865d"/><stop offset="1" stop-color="#474a2c"/></radialGradient></defs><path d="M-9.6 -6.8H9.6Q11 -6.8 11 -5.4V5.4Q11 6.8 9.6 6.8H-9.6Q-11 6.8 -11 5.4V-5.4Q-11 -6.8 -9.6 -6.8Z" fill="url(#tradio1)"/><g clip-path="url(#cradio1)"><path data-name="strap" d="M-5.6 -6.8H-3.6Q-3.4 -6.8 -3.4 -6.6V6.6Q-3.4 6.8 -3.6 6.8H-5.6Q-5.8 6.8 -5.8 6.6V-6.6Q-5.8 -6.8 -5.6 -6.8Z" fill="#3b3c1e" opacity="0.95"/><path data-name="strap" d="M4.2 -6.8H6.2Q6.4 -6.8 6.4 -6.6V6.6Q6.4 6.8 6.2 6.8H4.2Q4 6.8 4 6.6V-6.6Q4 -6.8 4.2 -6.8Z" fill="#3b3c1e" opacity="0.95"/>
+<g data-name="knob"><defs><path id="oradio2" d="M-9.6 2A1.2 1.2 0 1 1 -7.2 2A1.2 1.2 0 1 1 -9.6 2Z"/><clipPath id="cradio2"><use href="#oradio2"/></clipPath></defs><use href="#oradio2" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tradio2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18191a"/><stop offset="0.42" stop-color="#44484a"/><stop offset="1" stop-color="#18191a"/></linearGradient></defs><path d="M-9.6 2A1.2 1.2 0 1 1 -7.2 2A1.2 1.2 0 1 1 -9.6 2Z" fill="url(#tradio2)"/><g clip-path="url(#cradio2)"></g></g>
+<g data-name="knob"><defs><path id="oradio3" d="M-1.3 2A1.7 1.7 0 1 1 2.1 2A1.7 1.7 0 1 1 -1.3 2Z"/><clipPath id="cradio3"><use href="#oradio3"/></clipPath></defs><use href="#oradio3" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tradio3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18191a"/><stop offset="0.42" stop-color="#44484a"/><stop offset="1" stop-color="#18191a"/></linearGradient></defs><path d="M-1.3 2A1.7 1.7 0 1 1 2.1 2A1.7 1.7 0 1 1 -1.3 2Z" fill="url(#tradio3)"/><g clip-path="url(#cradio3)"></g></g>
+<g data-name="plug"><defs><path id="oradio4" d="M7.6 2A1.2 1.2 0 1 1 10.0 2A1.2 1.2 0 1 1 7.6 2Z"/><clipPath id="cradio4"><use href="#oradio4"/></clipPath></defs><use href="#oradio4" fill="#14151a" stroke="#14151a" stroke-width="2.4"/><defs><linearGradient id="tradio4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#745f31"/><stop offset="0.42" stop-color="#c3a563"/><stop offset="1" stop-color="#745f31"/></linearGradient></defs><path d="M7.6 2A1.2 1.2 0 1 1 10.0 2A1.2 1.2 0 1 1 7.6 2Z" fill="url(#tradio4)"/><g clip-path="url(#cradio4)"></g></g></g></g></g>
 </svg>
 ]==]
 return soldierItems
@@ -5245,10 +5495,10 @@ local function tubeShine(w, h, fill, t)
     lg.rectangle("fill", -w * 0.18, -h / 2 + 1, w * 0.3, h - 2, 1, 1)
 end
 
--- Every thing that can be a picture or a drawing of its own. The last three are another view of the one they begin with:
+-- Every thing that can be a picture or a drawing of its own. The last four are another view of the one they begin with:
 -- a prop with fired = true or bore = true is drawn as that one where there is one.
 soldierProps.NAMES = { "bazooka", "faust", "panzerfaust", "flareTube", "flarePistol", "mortar", "shell", "paper", "map",
-    "handset", "binoculars", "pistol", "knife", "radio", "wire", "panzerfaustFired", "flarePistolUp" }
+    "handset", "binoculars", "pistol", "knife", "radio", "wire", "panzerfaustFired", "flarePistolUp", "bazookaFired" }
 
 -- The drawn ones, by name.
 local drawn
@@ -8146,7 +8396,7 @@ P.bazookaFired = {
     helmet = { 9, -2.3, 0.9 }, body = { angle = 43.5 },
     left = { elbow = { -12, -18 }, hand = { -5, -8 }, radii = { 7, 7, 2 }, grip = { map = "grip" } },
     right = { elbow = { 30, 16 }, hand = { 32, 28.4 }, grip = { map = "hook" } },
-    props = { { "bazooka", -12, 0, 22, len = 88 } },
+    props = { { "bazooka", -12, 0, 22, len = 88, fired = true } },
 }
 
 -- ---------------------------------------------------------------------------
@@ -8504,7 +8754,13 @@ P["pinCover@axis"] = {
 
 -- the dead body: the front-view figure (script_dead.lua), its frame size
 -- the game's (the officer's is taller for his cap)
-P.dead = { dead = true, size = { 94, 116 } }
+-- The joints are for a man whose sheet has him in pieces (script_rig.lua: R.FALLEN), as the game's lie: on his back, one arm thrown
+-- down and out, the other straight out, one knee bent outwards. Everything is as in the other poses, but seen from the front.
+P.dead = { dead = true, size = { 94, 116 }, helmet = { -2.25, -30.05, 0.05 }, body = { angle = -2.3, x = -0.55, y = -0.25 }, waist = 2,
+    left = { hand = { -35.95, -11.3 }, elbow = { -22.4, -18.25 }, settled = { -35.95, -11.3, -22.4, -18.25 }, grip = { map = "knuckles" }, wrist = 0.35, wide = { 1.23, 0.96, 0.99 }, cuff = 8 },
+    right = { hand = { 36.75, -17.6 }, elbow = { 21, -20.3 }, settled = { 36.75, -17.6, 21, -20.3 }, grip = { map = "palm" }, wrist = -1.8, wide = { 0.96, 0.84, 0.91 }, cuff = 9.1 },
+    legs = { left = { hip = { -7.8, 12.5 }, knee = { -8.5, 26.45 }, foot = { -10.95, 42.15 }, wide = { 0.96, 0.94, 0.92 }, toe = -1 },
+        right = { hip = { 6.7, 13.35 }, knee = { 14.5, 26.1 }, foot = { 6.2, 41.55 }, wide = { 1.1, 0.94, 1.01 }, toe = 1 } } }
 P["dead@officer"] = { dead = true, size = { 94, 123 } }
 P["dead@volks"] = { dead = true, size = { 94, 118 } }
 
@@ -9329,15 +9585,150 @@ do
 end
 for key, j in pairs(soldierPoseEdits or {}) do if key == "reload8@sarge" then edited(key, j) end end
 
+for key, pose in pairs(P) do -- firing is aiming a little further back: poses of their own, so that they can stand apart
+    local kind, kit = key:match("^(%l-)[Ff]ire(@?.*)$")
+    if kind and type(pose) == "table" and (kind == "" and P["aim" .. kit] == pose or kind == "prone" and P["proneAim" .. kit] == pose) then
+        P[key] = clone(pose)
+        P[key].follows = kind == "" and "aim" or "proneAim" -- a soldier's own aim still goes for both (script_sets.lua)
+    end
+end
+-- The hands the game draws for one pose or a few, by the pieces a joined man may have for them. Without that piece it is the hand his grip says.
+local MORTAR, FLARE = "handCup", { left = "handFlare" }
+local HANDS = {
+    unjam1 = { right = "handSplay" }, unjam2 = { right = "handSplay" }, attack1 = { right = "handSplay" }, attack2 = { right = "handSplay" }, attack3 = { right = "handSplay" }, attack4 = { right = "handSplay" },
+    reload8 = { right = "handSplay" }, reload9 = { right = "handSplay" }, reload10 = { right = "handSplay" },
+    reload4 = { left = "handFinger" }, reload5 = { right = "handOpen" }, reload6 = { right = "handOpen" }, reload7 = { left = "handSlim", right = "handOpen" },
+    faustToss = { left = "handStar", right = "handStar" }, fragThrow3 = { left = "handStar" }, fragThrow2 = { left = "handFrag" }, faustFired = { right = "handTube" },
+    bazooka = { right = "handTrigger" }, bazookaFired = { right = "handRing" }, brief = { left = "handEdge" }, call = { left = "handCall" },
+    flare2 = FLARE, flare6 = FLARE, flare4 = { left = "handTwo" }, pinCover = { left = "handFar", right = "handFlat" }, pinned = { left = "handRest" }, proneAim = { right = "handWrap" }, proneFire = { right = "handWrap" },
+    mortar1 = { left = "handShell", right = MORTAR }, mortar2 = { left = "handLow", right = MORTAR }, mortar3 = { left = "handDrop", right = MORTAR }, mortar4 = { left = "handRing", right = MORTAR },
+}
+for key, pose in pairs(P) do
+    local name = type(pose) == "table" and key:match("^[^@]+")
+    for side, hand in pairs(name and not pose.flipY and HANDS[name] or {}) do
+        local arm, like = pose[side], P[name] and P[name][side]
+        if arm and arm.grip and like and like.grip and arm.grip.map == like.grip.map and not arm.grip.hand then
+            pose[side] = clone(arm)
+            pose[side].grip.hand = hand
+        end
+    end
+end
+
+-- How a joined man stands (script_rig.lua: R.joinedPose). The poses above were traced for the simple parts, by eye and from small
+-- frames; these are the same poses with the joints that lay a joined man on the game's own pictures, found by measuring: allied_*.png,
+-- and axis_*.png where the Germans do something else. An elbow that hangs lies close to his body, with the forearm as the longer half.
+-- wrist: how far the hand is bent against the forearm. Made with match.py of the modular-soldiers-art skill.
+local STANDS = {
+    idle = { helmet = { 3.85, 0.5, 8.35 }, body = { angle = -0.15, x = -0.35, y = -0.3 }, left = { hand = { -9.95, 8.15 }, elbow = { -21.5, -4.65 }, wrist = -7.9, wide = { 1.09, 1.18, 1.18 }, cuff = 4.3 }, right = { hand = { 12.3, 21.2 }, elbow = { 20.85, -0.45 }, wrist = -1.45, wide = { 1.09, 1.15, 1.08 }, cuff = 11.1 } },
+    aim = { helmet = { -0.65, 0.2, 19.25 }, body = { angle = 43.45, x = -1.3, y = -0.75 }, left = { hand = { -11.1, -2.8 }, elbow = { -17.45, -17.95 }, wrist = -13.6, wide = { 1.08, 1.22, 1.19 }, cuff = 3.85 }, right = { hand = { -8.05, 18.2 }, elbow = { 8.3, 10.35 }, wrist = 13.65, wide = { 0.93, 1.11, 0.8 }, cuff = 4.35 } },
+    fire = { helmet = { -0.7, -1.55, 17.65 }, body = { angle = 43.4, x = -1.35, y = -1 }, left = { hand = { -11.05, -4.85 }, elbow = { -17.2, -19.95 }, wrist = -13.75, wide = { 0.97, 1.26, 1.24 }, cuff = 3.5 }, right = { hand = { -8.05, 16.2 }, elbow = { 8.05, 8.6 }, wrist = 13.3, wide = { 0.93, 1.08, 0.8 }, cuff = 4.4 } },
+    reload1 = { helmet = { -7.4, -0.75, -1 }, body = { angle = -43.7, x = 0.7, y = 0.6 }, left = { hand = { -14.45, 22.2 }, elbow = { -21.05, 12.5 }, wrist = -4.3, wide = { 0.95, 0.83, 1.25 }, cuff = 7 }, right = { hand = { 24.2, 2.3 }, elbow = { 14.75, -14.3 }, wrist = 6.15, wide = { 1.08, 0.77, 0.8 }, cuff = 6.75 } },
+    reload2 = { helmet = { -7.35, -0.7, -18.75 }, body = { angle = -43.15, x = 0.65, y = 0.4 }, left = { hand = { 21.1, 22.85 }, elbow = { -3.3, 13.3 }, wrist = -0.5, wide = { 0.6, 0.8, 1 }, cuff = 6.7 }, right = { hand = { 24.25, 2.4 }, elbow = { 14.6, -14.4 }, wrist = 6.6, wide = { 1.1, 0.79, 0.81 }, cuff = 7 } },
+    reload3 = { helmet = { -7.8, -0.5, 2.8 }, body = { angle = -43, x = 0.45, y = 0.45 }, left = { hand = { -33.85, 35.45 }, elbow = { -28.55, 15.05 }, wrist = 1.05, wide = { 0.82, 0.88, 1 }, cuff = 7 }, right = { hand = { 24.2, 2.55 }, elbow = { 14.3, -14.45 }, wrist = 7.25, wide = { 1.04, 0.8, 0.87 }, cuff = 7.15 } },
+    reload4 = { helmet = { -7.25, -0.3, -17.45 }, body = { angle = -43.9, x = 0.6, y = 0 }, left = { hand = { 1.45, 9.35 }, elbow = { -12.85, 8 }, wrist = 13.2, wide = { 0.86, 0.89, 0.98 }, cuff = 7.15 }, right = { hand = { 24.35, 2.55 }, elbow = { 14.6, -14.6 }, wrist = 5.75, wide = { 1, 0.8, 0.8 }, cuff = 6.75 } },
+    reload5 = { helmet = { -1.35, -2.6, -9.4 }, body = { angle = -43.35, x = 0.65, y = 0.65 }, left = { hand = { 15.1, 20.95 }, elbow = { -5.5, 13.85 }, wrist = 0.15, wide = { 1.09, 0.9, 0.99 }, cuff = 6.65 }, right = { hand = { 26.05, 2.1 }, elbow = { 20.95, -18.55 }, wrist = 11.2, wide = { 0.97, 0.79, 0.84 }, cuff = 6.9 } },
+    reload6 = { helmet = { -1.45, -2.35, 8.8 }, body = { angle = -43.6, x = 0.7, y = 0.25 }, left = { hand = { -6.7, 34.3 }, elbow = { -13.85, 16.6 }, wrist = 8.9, wide = { 1.01, 0.82, 1.04 }, cuff = 5.3 }, right = { hand = { 25.45, 2.4 }, elbow = { 21.7, -17.8 }, wrist = 7.85, wide = { 0.92, 0.83, 0.99 }, cuff = 9.9 } },
+    reload7 = { helmet = { -1.4, -2.45, -10.15 }, body = { angle = -43.6, x = 0.6, y = 0.3 }, left = { hand = { 13.8, 22.2 }, elbow = { -5.05, 14.3 }, wrist = 10.35, wide = { 1.12, 0.93, 0.97 }, cuff = 6.8 }, right = { hand = { 25.85, 2.4 }, elbow = { 21.55, -17.95 }, wrist = 9.2, wide = { 0.95, 0.83, 0.87 }, cuff = 8.15 } },
+    reload8 = { helmet = { 0.55, -1.1, -10 }, body = { angle = -43.7, x = 0.65, y = 0.4 }, left = { hand = { 11.7, 22.8 }, elbow = { -10.85, 11.2 }, wrist = 0.45, wide = { 1.04, 1.13, 1.25 }, cuff = 11.25 }, right = { hand = { 18.75, 0.15 }, elbow = { 17.5, -20.25 }, wrist = 11, wide = { 1.17, 1.09, 0.96 }, cuff = 10.3 } },
+    reload9 = { helmet = { -0.5, -0.05, -13.15 }, body = { angle = -44.2, x = 0.8, y = -0.15 }, left = { hand = { 10.7, 23.8 }, elbow = { -12.2, 12.2 }, wrist = 2.05, wide = { 1.05, 1.05, 1.25 }, cuff = 11.3 }, right = { hand = { 22.9, -14.05 }, elbow = { 9.5, -28.65 }, wrist = 10.75, wide = { 0.94, 1.25, 1.01 }, cuff = 10.1 } },
+    reload10 = { helmet = { 0.5, -1.05, -12.55 }, body = { angle = -43.65, x = 0.75, y = 0.4 }, left = { hand = { 11.8, 22.8 }, elbow = { -11.6, 11.25 }, wrist = 2.55, wide = { 1.03, 1.05, 1.25 }, cuff = 11.25 }, right = { hand = { 18.7, 0.05 }, elbow = { 17.55, -20 }, wrist = 10.7, wide = { 1.15, 1.16, 0.98 }, cuff = 10.35 } },
+    unjam1 = { helmet = { -11.45, -16.25, -11.3 }, body = { angle = -43.4, x = 0.75, y = 0.3 }, left = { hand = { -18.2, 6.1 }, elbow = { -24.85, -3.5 }, wrist = -4.05, wide = { 1, 0.83, 1.25 }, cuff = 7.1 }, right = { hand = { -2.7, -5.1 }, elbow = { 3.6, -25.05 }, wrist = 4.8, wide = { 1.25, 1.25, 1.19 }, cuff = 6.4 } },
+    unjam2 = { helmet = { -12.25, -15.35, -1.2 }, body = { angle = -43.75, x = 0.65, y = 0.25 }, left = { hand = { -19.35, 7.6 }, elbow = { -26.05, -2.15 }, wrist = -3.35, wide = { 1.01, 0.81, 1.25 }, cuff = 7.3 }, right = { hand = { 7.05, -9.05 }, elbow = { 13.05, -30.7 }, wrist = 9.75, wide = { 1.18, 1.14, 1.04 }, cuff = 10.9 } },
+    attack1 = { helmet = { -7.35, -0.75, 2.25 }, body = { angle = -43.9, x = 0.65, y = 0.45 }, left = { hand = { -14.45, 22.2 }, elbow = { -21.1, 12.4 }, wrist = -4.25, wide = { 1, 0.82, 1.25 }, cuff = 6.8 }, right = { hand = { 23.55, 4.65 }, elbow = { 14.4, -14.65 }, wrist = -1.35, wide = { 0.96, 0.79, 0.86 }, cuff = 6.65 } },
+    attack2 = { helmet = { -14.95, -4.75, 7.3 }, body = { angle = 18.85, x = -0.35, y = 0.7 }, left = { hand = { -36.05, -6.95 }, elbow = { -27.4, -20.5 }, wrist = -7.6, wide = { 0.98, 0.8, 1.25 }, cuff = 6.45 }, right = { hand = { -5.95, 24.55 }, elbow = { 7.15, 7.75 }, wrist = -2.4, wide = { 1, 0.8, 0.83 }, cuff = 6.35 } },
+    attack3 = { helmet = { -14.95, -4.75, 7.3 }, body = { angle = 18.85, x = -0.35, y = 0.7 }, left = { hand = { -36.05, -6.95 }, elbow = { -27.4, -20.5 }, wrist = -7.6, wide = { 0.98, 0.8, 1.25 }, cuff = 6.45 }, right = { hand = { -5.95, 24.55 }, elbow = { 7.15, 7.75 }, wrist = -2.4, wide = { 1, 0.8, 0.83 }, cuff = 6.35 } },
+    attack4 = { helmet = { -7.35, -0.75, 2.25 }, body = { angle = -43.9, x = 0.65, y = 0.45 }, left = { hand = { -14.45, 22.2 }, elbow = { -21.1, 12.4 }, wrist = -4.25, wide = { 1, 0.82, 1.25 }, cuff = 6.8 }, right = { hand = { 23.55, 4.65 }, elbow = { 14.4, -14.65 }, wrist = -1.35, wide = { 0.96, 0.79, 0.86 }, cuff = 6.65 } },
+    parry = { helmet = { -1.5, 1.35, -13.2 }, body = { angle = 3, x = 0.35, y = 0.2 }, left = { hand = { -16.95, 20.9 }, elbow = { -16.05, 6 }, wrist = 1.2, wide = { 0.8, 0.92, 1.18 }, cuff = 8.3 }, right = { hand = { 15.95, 20.9 }, elbow = { 14.85, 3.8 }, wrist = -1.5, wide = { 0.83, 1.1, 1.13 }, cuff = 8.1 } },
+    analyze = { helmet = { -4.05, -13.2, -36.25 }, body = { angle = -16, x = -0.75, y = 0.35 }, left = { hand = { -14.2, 0.3 }, elbow = { -21.55, -8.75 }, wrist = -6.05, wide = { 1.38, 0.99, 1.2 }, cuff = 6.6 }, right = { hand = { 25.8, -18.6 }, elbow = { 15.05, -22.75 }, wrist = 1.9, wide = { 1.05, 0.99, 1.14 }, cuff = 5.7 } },
+    brief = { helmet = { -3.05, -14.7, -13.85 }, body = { angle = -16.25, x = -0.5, y = 0.6 }, left = { hand = { -20.4, 10.35 }, elbow = { -25.1, -2.65 }, wrist = -20.15, wide = { 1.24, 1.19, 1.14 }, cuff = 6.45 }, right = { hand = { 26.8, -19.85 }, elbow = { 16.2, -23.95 }, wrist = 1.85, wide = { 1.04, 0.91, 1.03 }, cuff = 5.4 } },
+    call = { helmet = { 7.6, 1.4, 37.55 }, body = { angle = -10.4, x = 0.25, y = -0.65 }, left = { hand = { -2.6, 6.75 }, elbow = { -11.3, 0.2 }, wrist = 25.55, wide = { 1.45, 1.24, 1.25 }, cuff = 6.7 }, right = { hand = { 34.4, 4.4 }, elbow = { 27.7, -4.9 }, wrist = 1.25, wide = { 0.87, 1.19, 1.02 }, cuff = 5.35 } },
+    crew = { helmet = { -0.55, 9.45, 4.05 }, body = { angle = 0, x = 0, y = -0.75 } },
+    observe = { helmet = { 9, -2.5, 16.7 }, body = { angle = -0.05, x = -0.3, y = -1.05 }, left = { hand = { -2, 11.4 }, elbow = { -7.4, -4.35 }, wrist = 5.35, wide = { 0.89, 1.01, 1.03 }, cuff = 3.6 }, right = { hand = { 33.8, 4.8 }, elbow = { 29.3, -5.9 }, wrist = 0.45, wide = { 1.02, 0.87, 1.14 }, cuff = 5.75 } },
+    faustToss = { helmet = { 6.85, 1.1, -4.95 }, body = { angle = 42.9, x = -1.35, y = -0.45 }, left = { hand = { -33.75, -8.55 }, elbow = { -17.15, -13.45 }, wrist = 5.3, wide = { 1.02, 0.69, 0.99 }, cuff = 3.95 }, right = { hand = { -1.8, 23.35 }, elbow = { 11.8, 15.15 }, wrist = -5.3, wide = { 0.8, 0.79, 1.05 }, cuff = 4.4 } },
+    faustFired = { helmet = { 1.25, 2.05, 11.7 }, body = { angle = 43.2, x = -1.85, y = -0.5 }, left = { hand = { -9.35, -1 }, elbow = { -16, -16.3 }, wrist = -11.7, wide = { 1.13, 1.25, 1.24 }, cuff = 6.8 }, right = { hand = { -2.8, 16.95 }, elbow = { 10, 13.55 }, wrist = -7, wide = { 0.88, 0.94, 1.25 }, cuff = 3.15 } },
+    fragThrow1 = { helmet = { -1.2, -0.3, -1.25 }, body = { angle = 43.35, x = -1.45, y = -1.35 }, left = { hand = { -11.7, -3.75 }, elbow = { -18.5, -19.65 }, wrist = -13.65, wide = { 1.11, 1.21, 1.11 }, cuff = 7.4 }, right = { hand = { 17.75, 21.8 }, elbow = { 16, 10.5 }, wrist = 0.45, wide = { 1.2, 0.94, 1.04 }, cuff = 6 } },
+    fragThrow2 = { helmet = { 6.25, 2.95, -18.65 }, body = { angle = 43.55, x = -1.2, y = -1.75 }, left = { hand = { -24.15, -26.1 }, elbow = { -6.3, -26.3 }, wrist = -9.15, wide = { 0.8, 0.79, 0.94 }, cuff = 6.5 }, right = { hand = { 25.3, 24.65 }, elbow = { 23.5, 13.45 }, wrist = 0.8, wide = { 1.19, 0.97, 1.19 }, cuff = 5.8 } },
+    fragThrow3 = { helmet = { -6.95, -8.8, 8.4 }, body = { angle = -23.35, x = 1.2, y = 0.6 }, left = { hand = { -20.3, 26.75 }, elbow = { -23.65, 8.15 }, wrist = 3.05, wide = { 1.1, 0.77, 0.91 }, cuff = 4.9 }, right = { hand = { 23.3, -17.55 }, elbow = { 12.3, -20.45 }, wrist = 1.9, wide = { 1.02, 1.01, 1.05 }, cuff = 5.5 } },
+    flare1 = { helmet = { -0.8, -1.8, -1.8 }, body = { angle = 43.3, x = -1.35, y = -1.25 }, left = { hand = { -11, -5.25 }, elbow = { -17.8, -20.9 }, wrist = -15.35, wide = { 1.13, 1.25, 1.05 }, cuff = 6.8 }, right = { hand = { 18.15, 20.45 }, elbow = { 16.15, 9.2 }, wrist = -0.6, wide = { 1.13, 0.91, 0.99 }, cuff = 5.75 } },
+    flare2 = { helmet = { 10.2, -11.55, -15.8 }, body = { angle = 44, x = -1.4, y = -1.75 }, left = { hand = { -28.45, -15.2 }, elbow = { -15.7, -35.15 }, wrist = -8.65, wide = { 1.15, 0.77, 1.24 }, cuff = 10.2 }, right = { hand = { 29.15, 10.25 }, elbow = { 27.2, -0.9 }, wrist = 1.1, wide = { 1.05, 0.94, 1.11 }, cuff = 5.75 } },
+    flare3 = { helmet = { -4.2, -9.4, 44.65 }, body = { angle = -25.2, x = 0.9, y = -1.8 }, left = { hand = { -23.2, 26.65 }, elbow = { -24.1, 2.1 }, wrist = -0.25, wide = { 1.25, 0.74, 0.99 }, cuff = 5.25 }, right = { hand = { 25.8, -22.05 }, elbow = { 14.5, -24.3 }, wrist = 0.35, wide = { 0.95, 0.96, 1.08 }, cuff = 5.65 } },
+    flare4 = { helmet = { -7.2, -9.05, 41.65 }, body = { angle = -25.3, x = 0.9, y = -2.05 }, left = { hand = { -27.4, 15.95 }, elbow = { -26.5, 0.45 }, wrist = -3.9, wide = { 1.25, 0.78, 0.93 }, cuff = 8.5 }, right = { hand = { 22.8, -21.7 }, elbow = { 11.75, -24.5 }, wrist = -1.85, wide = { 1.23, 0.89, 1.19 }, cuff = 6.05 } },
+    flare5 = { helmet = { -4.2, -9.4, 42.4 }, body = { angle = -25.3, x = 0.9, y = -1.85 }, left = { hand = { -23.2, 26.65 }, elbow = { -24.1, 2.2 }, wrist = -0.45, wide = { 1.26, 0.73, 1.01 }, cuff = 5 }, right = { hand = { 25.8, -22.05 }, elbow = { 14.65, -24.3 }, wrist = -0.25, wide = { 0.97, 0.96, 1.06 }, cuff = 5.7 } },
+    flare6 = { helmet = { 10.2, -11.55, -17.35 }, body = { angle = 43.8, x = -1.4, y = -1.75 }, left = { hand = { -28.2, -15.5 }, elbow = { -15.25, -35.05 }, wrist = -10.1, wide = { 1.14, 0.78, 1.25 }, cuff = 10.25 }, right = { hand = { 29.15, 10.3 }, elbow = { 27.65, -0.9 }, wrist = -0.95, wide = { 1.23, 0.89, 1.08 }, cuff = 5.8 } },
+    flare7 = { helmet = { -0.7, -1.8, -1.25 }, body = { angle = 43.3, x = -1.45, y = -1.25 }, left = { hand = { -11.05, -5.3 }, elbow = { -17.4, -20.75 }, wrist = -14.8, wide = { 1.13, 1.25, 1.19 }, cuff = 4.65 }, right = { hand = { 18.3, 20.3 }, elbow = { 16.25, 9.1 }, wrist = 3.2, wide = { 0.87, 1.02, 0.97 }, cuff = 5.5 } },
+    mortar1 = { helmet = { 1.3, 3.8, 31.1 }, body = { angle = 86.8, x = 1.55, y = -2.8 }, left = { hand = { -13.75, -21.05 }, elbow = { 0.75, -18.45 }, wrist = -3.6, wide = { 1.03, 0.87, 0.8 }, cuff = 4.05 }, right = { hand = { -21.4, 19.05 }, elbow = { -0.6, 21.1 }, wrist = 4.15, wide = { 0.93, 0.82, 0.8 }, cuff = 10.55 } },
+    mortar2 = { helmet = { 2.05, 3.7, 32.55 }, body = { angle = 87.8, x = 1.65, y = -2.9 }, left = { hand = { -21.8, -6.5 }, elbow = { -3.85, -11.85 }, wrist = 0.35, wide = { 0.8, 0.82, 1.01 }, cuff = 7.35 }, right = { hand = { -20.35, 19.3 }, elbow = { -0.8, 21.1 }, wrist = 3.95, wide = { 1.03, 0.79, 0.7 }, cuff = 7.4 } },
+    mortar3 = { helmet = { 1.8, 3.8, 32.65 }, body = { angle = 87.3, x = 1.65, y = -2.9 }, left = { hand = { -21.15, 7.3 }, elbow = { -1.75, -10.7 }, wrist = -22.8, wide = { 0.84, 0.94, 0.79 }, cuff = 6.4 }, right = { hand = { -20.8, 18.95 }, elbow = { -0.7, 21.15 }, wrist = 3.75, wide = { 0.97, 0.83, 0.81 }, cuff = 11 } },
+    mortar4 = { helmet = { 1.8, 3.7, 34.1 }, body = { angle = 86.5, x = 1.65, y = -2.65 }, left = { hand = { -20.4, -26.45 }, elbow = { -4.4, -23.9 }, wrist = -5.6, wide = { 0.95, 0.79, 0.99 }, cuff = 7.65 }, right = { hand = { -20.9, 19.1 }, elbow = { 1, 20.8 }, wrist = 5.6, wide = { 0.81, 0.87, 0.8 }, cuff = 10.95 } },
+    bazooka = { helmet = { 0.05, 6.8, 15.55 }, body = { angle = 43.1, x = -1.25, y = -1 }, left = { hand = { -13.2, 9.6 }, elbow = { -16.4, -12.45 }, wrist = 12, wide = { 1.15, 1.26, 1.24 }, cuff = 6.45 }, right = { hand = { -8.25, 29.25 }, elbow = { 9.45, 18.05 }, wrist = -18.55, wide = { 0.83, 0.86, 1.06 }, cuff = 9.3 } },
+    bazookaFired = { helmet = { 8.2, -1.3, -7.35 }, body = { angle = 44.5, x = -1.55, y = -1.4 }, left = { hand = { -6.05, -0.75 }, elbow = { -8.05, -20.5 }, wrist = 11, wide = { 0.8, 1.25, 1.18 }, cuff = 5.35 }, right = { hand = { 30.3, 24.85 }, elbow = { 25.65, 9.95 }, wrist = 4.9, wide = { 1.25, 0.79, 0.93 }, cuff = 7.5 } },
+    pinCover = { helmet = { -5.15, 10.45, 15.7 }, body = { angle = -0.1, x = 0.3, y = -1.5 }, left = { hand = { -29.9, 2.55 }, elbow = { -25.3, -12.55 }, wrist = 22.2, wide = { 0.81, 0.86, 0.99 }, cuff = 7.6 }, right = { hand = { 25.3, 8.9 }, elbow = { 17.55, 0.85 }, wrist = 6.4, wide = { 0.79, 0.84, 1.25 }, cuff = 5.7 } },
+    ["pinned@allied"] = { helmet = { -2.45, 43.95, 18.85 }, body = { angle = 0.35, x = 3.4, y = -0.4 }, left = { hand = { -14.8, 47.5 }, elbow = { -25.25, 33.35 }, wrist = -5.3, wide = { 0.84, 1.2, 0.91 }, cuff = 5.75 }, right = { hand = { -25.3, 33.4 }, elbow = { 4.4, 37.8 }, wrist = 1.85, wide = { 1.21, 1.09, 0.86 }, cuff = 6.65 }, legs = { left = { hip = { -5.2, -3.15 }, knee = { -11.4, -20.3 }, foot = { -16.9, -43.55 }, wide = { 1.35, 1.01, 1.25 } }, right = { hip = { 10.45, -2.35 }, knee = { 22.75, -18.6 }, foot = { 10.55, -37.7 }, footAngle = 73.2, wide = { 0.7, 1.09, 0.83 } } } },
+    proneAim = { helmet = { 2.2, 38.2, 2.15 }, body = { angle = -0.45, x = 0.15, y = -0.65 }, left = { hand = { 6.55, 55.2 }, elbow = { -19.45, 41.6 }, wrist = -11.5, wide = { 0.6, 0.95, 1.11 }, cuff = 6.2 }, right = { hand = { 7.45, 43.85 }, elbow = { 25, 27.45 }, wrist = 5.5, wide = { 0.86, 1.24, 0.9 }, cuff = 5.9 }, legs = { left = { hip = { -9.3, -7 }, knee = { -22.45, -24.1 }, foot = { -10.7, -43.1 }, footAngle = 70.2, wide = { 0.69, 1.11, 0.8 } }, right = { hip = { 5.45, -9.05 }, knee = { 11.8, -26.55 }, foot = { 16.95, -49.1 }, wide = { 1.3, 1.03, 1.17 } } } },
+    proneFire = { helmet = { 1.9, 37.35, 7.2 }, body = { angle = -0.45, x = 0.4, y = -0.8 }, left = { hand = { 6.55, 54.2 }, elbow = { -19.15, 40.5 }, wrist = -11.9, wide = { 0.6, 1, 1.12 }, cuff = 6.25 }, right = { hand = { 7.45, 42.95 }, elbow = { 25.05, 26.5 }, wrist = 4.55, wide = { 0.8, 1.19, 1.04 }, cuff = 5.85 }, legs = { left = { hip = { -9.05, -7.8 }, knee = { -22.55, -25.05 }, foot = { -10.6, -44.05 }, footAngle = 71.4, wide = { 0.69, 1.1, 0.83 } }, right = { hip = { 5.45, -10.1 }, knee = { 11.8, -27.65 }, foot = { 16.95, -50.1 }, wide = { 1.3, 1.03, 1.16 } } } },
+    ["bazooka1@axis"] = { helmet = { 2.6, -7.6, -8.7 }, body = { angle = -45 }, left = { hand = { 9.6, 16 }, elbow = { -5.1, -1.5 }, wrist = 25 }, right = { hand = { 12.9, -8.9 }, elbow = { 20.8, -25.8 }, wrist = 7.5 } },
+    ["bazooka2@axis"] = { helmet = { 2.6, -7.6, -8.7 }, body = { angle = -47 }, left = { hand = { 8, 12.5 }, elbow = { -8.3, 3.7 }, wrist = 14 }, right = { hand = { 12.9, -8.9 }, elbow = { 20.8, -25.8 }, wrist = 7.5 } },
+    ["bazooka3@axis"] = { helmet = { -10.4, -7.6, -0.5 }, body = { angle = -47 }, left = { hand = { -5.2, 27.6 }, elbow = { -20.7, 6.5 }, wrist = 4.1 }, right = { hand = { 31.6, -16.1 }, elbow = { 5.9, -20.8 }, wrist = -8.5 } },
+    ["call@axis"] = { helmet = { 10.8, 1, -20 }, body = { angle = -15.6 }, left = { hand = { -2.5, 20.7 }, elbow = { -1.9, 8.1 }, wrist = 25 }, right = { hand = { 38, 5.2 }, elbow = { 25.3, -15.4 }, wrist = -13.4 } },
+    ["pinCover@axis"] = { helmet = { -2, 19, -6 }, body = { angle = -2 }, left = { hand = { -4, 24.4 }, elbow = { -25.2, 20.1 }, wrist = 3.5 }, right = { hand = { 22.8, 12.1 }, elbow = { 11.4, 7.3 }, wrist = -6.3 } },
+    pinned = { helmet = { 5.3, 42.8, 6 }, body = { angle = 0 }, left = { hand = { -10.9, 46.5 }, elbow = { -19.7, 38.4 }, wrist = 6.3 }, right = { hand = { 13.7, 48 }, elbow = { 26.1, 32.6 }, wrist = -0.7 }, legs = { left = { hip = { -6, -1.5 }, knee = { -24.5, -19 }, foot = { -7, -36 }, footAngle = 85 }, right = { hip = { 7.9, -10 }, knee = { 14.8, -36.3 }, foot = { 17, -52 } } } },
+    ["proneAim@axis"] = { helmet = { 5.3, 36.8, 6 }, body = { angle = 0 }, left = { hand = { 7, 55.2 }, elbow = { -15, 44.8 }, wrist = -9.8 }, right = { hand = { 8.9, 41.4 }, elbow = { 25.8, 25.8 }, wrist = -9.8 }, legs = { left = { hip = { -10, -11 }, knee = { -24.5, -26.5 }, foot = { -5, -43 }, footAngle = 100 }, right = { hip = { 5.8, -9.5 }, knee = { 12.6, -34 }, foot = { 17.3, -58 } } } },
+    ["proneFire@axis"] = { helmet = { 5.4, 35.8, 6 }, body = { angle = 0 }, left = { hand = { 6.7, 54.3 }, elbow = { -15.1, 43.6 }, wrist = -8.4 }, right = { hand = { 8.3, 41.2 }, elbow = { 25.7, 24.8 }, wrist = -7.1 }, legs = { left = { hip = { -6.2, -7.9 }, knee = { -24.5, -27.5 }, foot = { -5, -44 }, footAngle = 100 }, right = { hip = { 6.3, -13.2 }, knee = { 13.5, -37.5 }, foot = { 17, -59 } } } },
+}
+do
+    -- Two names can be one pose (fire is aim), so the first one counts. A kit's own version of a pose takes the one whose hands are in the
+    -- same places; its legs stay its own.
+    local function near(a, b)
+        for _, side in ipairs({ "left", "right" }) do
+            local p, q = a[side] and a[side].hand, b[side] and b[side].hand
+            if (p ~= nil) ~= (q ~= nil) or p and (p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 > 12 then return false end
+        end
+        return true
+    end
+    local names = {}
+    for name in pairs(STANDS) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        if P[name] and not P[name].stands then P[name].stands = STANDS[name] end
+    end
+    for key, pose in pairs(P) do
+        local name = type(pose) == "table" and not pose.stands and key:match("^(.-)@")
+        for _, of in ipairs(name and { name, name .. "@allied", name .. "@axis" } or {}) do
+            if P[of] and STANDS[of] and near(pose, P[of]) then
+                pose.stands = {}
+                for k, v in pairs(STANDS[of]) do if k ~= "legs" then pose.stands[k] = v end end
+                break
+            end
+        end
+    end
+end
+
+-- Every unit's fallen man lies in the same pose. A frame that is higher, for a cap, has him lower by half of that.
+for key, pose in pairs(P) do
+    if type(pose) == "table" and key:match("^dead@") then
+        local d = pose.size and (pose.size[2] - P.dead.size[2]) / 2 or 0
+        local own = clone(P.dead)
+        for _, points in ipairs({ { own.helmet }, { own.left.hand, own.left.elbow }, { own.right.hand, own.right.elbow } }) do for _, p in ipairs(points) do p[2] = p[2] + d end end
+        for _, side in ipairs({ "left", "right" }) do
+            own[side].settled[2], own[side].settled[4] = own[side].settled[2] + d, own[side].settled[4] + d
+            for _, joint in ipairs({ "hip", "knee", "foot" }) do own.legs[side][joint][2] = own.legs[side][joint][2] + d end
+        end
+        for name, value in pairs(own) do if pose[name] == nil then pose[name] = value end end
+    end
+end
+
 -- Where these lie for a joined man, whose hand is drawn whole and closes round what it holds (script_rig.lua: R.joinedPose).
 for _, pose in pairs(P) do
     for _, p in ipairs(type(pose) == "table" and pose.props or {}) do
-        if p[1] == "shell" then p.joined = { 4, 10, 0, hand = "left", layer = "mid" }
-        elseif p[1] == "flareTube" then p.joined = { p[2], p[3] + 1, p[4], layer = "mid" }
-        elseif p[1] == "handset" then p.joined = { 1, 8, 75, hand = "left", layer = "mid" }
+        if p[1] == "shell" then p.joined = { 3, 5.5, 0, hand = "left", layer = "over" } -- between thumb and fingers
+        elseif p[1] == "mortar" then
+            p.joined = { layer = "mid" }
+            pose.order = pose.order or { rightHand = 15.5 } -- it lies on the hand that steadies it, whose fingers and thumb come up round its cup
+        elseif p[1] == "paper" and p[4] == -15 then p.joined = { p[2] - 1.5, p[3] - 0.6, -5.5 }
+        elseif p[1] == "handset" then p.joined = { 1.7, 11.5, 75, hand = "left", layer = "mid" }
         elseif p[1] == "knife" then p.joined = { -3, 5, -72, hand = p.hand, layer = "mid" } -- the blade out past his thumb
         elseif p[1] == "radio" then p.joined = { p[2] + 3, p[3] + 1.5, p[4], layer = "mid" }
-        elseif p[1] == "flarePistol" and not p.bore then pose.left.grip.hand = "handGrip"
+        elseif p[1] == "bazooka" and pose == P.bazookaFired then p.joined = { -10.7, -0.8, 27.5 }
         elseif p.hand then p.joined = { -p[2], -p[3], 180, hand = p.hand, layer = p.layer } end
     end
 end
@@ -9596,7 +9987,13 @@ M.painted = P
 
 local PIECES = { "head", "torso", "torsoCrouch", "torsoProne", "upperArmLeft", "upperArmRight",
     "forearmLeft", "forearmRight", "handFist", "handOpen", "handGrip", "thighLeft", "thighRight",
-    "shinLeft", "shinRight", "bootDown", "bootSide", "dead" }
+    "shinLeft", "shinRight", "bootDown", "bootSide", "dead",
+    -- the fallen man in pieces (script_rig.lua: R.FALLEN). The first two make him; the rest is taken from the standing man
+    "deadHead", "deadChest", "deadHips", "deadUpperArmLeft", "deadUpperArmRight", "deadForearmLeft", "deadForearmRight",
+    "deadThighLeft", "deadThighRight", "deadShinLeft", "deadShinRight", "deadBootLeft", "deadBootRight", "deadFist", "deadPalm",
+    -- hands of single poses (script_poses.lua: HANDS). Where one is missing he shows the usual hand for its kind
+    "handSplay", "handFinger", "handSlim", "handStar", "handEdge", "handTwo", "handTube", "handRing", "handShell", "handLow", "handDrop",
+    "handCup", "handFlare", "handFar", "handFlat", "handRest", "handWrap", "handFrag", "handCall", "handTrigger" }
 for _, name in pairs(soldierRig.HAND_DETAIL) do PIECES[#PIECES + 1] = name end
 P.PIECES = PIECES
 
@@ -9674,7 +10071,7 @@ end
 
 soldierLive.edgesOf = edgesOf
 
-function P.makePiece(pixels, box, includesBoot, detail)
+function P.makePiece(pixels, box, includesBoot, detail, name)
     if blank(pixels) then return nil end
     local x, y = math.floor(box[5] * detail), math.floor(box[6] * detail)
     local pivot
@@ -9682,8 +10079,9 @@ function P.makePiece(pixels, box, includesBoot, detail)
         pivot = { pixels:getPixel(x, y) }
     end
     return { image = love.graphics.newImage(pixels, { dpiscale = detail }), pivot = pivot, ax = box[5], ay = box[6], bx = box[7], by = box[8],
+        folds = tonumber(box.folds), point = tonumber(box.point), crease = type(box.crease) == "string" and box.crease or nil, -- as data-folds, data-point, data-crease in a drawing
         includesBoot = includesBoot, angle = box.angle, mirrored = box.mirrored, state = box.state,
-        completeCrouch = box.completeCrouch == true, edges = box[7] and edgesOf(pixels, box, detail) or nil }
+        completeCrouch = box.completeCrouch == true, edges = (box[7] or name and name:find("^hand")) and edgesOf(pixels, box, detail) or nil }
 end
 
 -- What he holds: items = false in parts.lua leaves it off, and <item>.png in the folder, or a group of that name in
@@ -9735,13 +10133,15 @@ end
 -- line and lineColor in parts.lua: the dark line round a joined man, to match men drawn in another way.
 function P.line(layout)
     local width, hex = tonumber(layout.line), type(layout.lineColor) == "string" and layout.lineColor:match("^#?(%x%x%x%x%x%x)$")
-    if not width and not hex then return nil end
+    local hems = tonumber(layout.hems)
+    if not (width or hex or hems) then return nil end
     local color
     if hex then
         color = {}
         for i = 1, 3 do color[i] = tonumber(hex:sub(i * 2 - 1, i * 2), 16) / 255 end
     end
-    return { width = width and math.max(0.5, math.min(4, width)), color = color }
+    -- hems: the line where a sleeve ends on his hand and a trouser leg on his boot
+    return { width = width and math.max(0.5, math.min(4, width)), color = color, hems = hems and math.max(0.1, math.min(4, hems)) }
 end
 
 -- Every painted piece in a folder, by name.
@@ -9788,7 +10188,7 @@ function P.load(modId, folder)
                 if ok then pixels = data end
             else pixels = cut(name, box) end
             local includesBoot = not separateBoots and (name == "shinLeft" or name == "shinRight")
-            pieces[name] = pixels and P.makePiece(pixels, box, includesBoot, detail) or nil
+            pieces[name] = pixels and P.makePiece(pixels, box, includesBoot, detail, name) or nil
             if pieces[name] then count = count + 1 end
         end
     end
@@ -9797,11 +10197,12 @@ function P.load(modId, folder)
         if not (drawn and drawn.pieces[part.name]) then extras[#extras + 1] = part end
     end
     return pieces, count, detail, layout.joined and (layout.shoulderPads and "pads" or true) or false,
-        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, extras[1] and extras or nil
+        P.items(function(rel) return readFile(modId, rel) end, folder, layout, detail, drawn), P.line(layout), layout.shoulders, extras[1] and extras or nil, type(layout.fallen) == "table" and layout.fallen or nil
 end
 
 -- Where the arms are joined, when the sheet says so: { left = { x, y }, right = { x, y } } from the middle of his head.
-local function setShoulders(kit, at)
+local function setShoulders(kit, at, fallen) -- fallen: the same for the man on his back (script_rig.lua: R.FALLEN)
+    kit.fallen = fallen or kit.fallen
     if type(at) ~= "table" then return end
     kit.shoulders = { left = at.left or kit.shoulders.left, right = at.right or kit.shoulders.right }
 end
@@ -9822,8 +10223,8 @@ function M.paint(kitName, modId, folder)
         print("[modularSoldiers] paint: no kit " .. tostring(kitName))
         return 0
     end
-    local pieces, count, detail, joined, items, line, shoulders, extras = P.load(modId, folder)
-    setShoulders(kit, shoulders)
+    local pieces, count, detail, joined, items, line, shoulders, extras, fallen = P.load(modId, folder)
+    setShoulders(kit, shoulders, fallen)
     attach(kit, kitName, modId, folder, joined ~= nil)
     kit.images = kit.images or {}
     kit.items = items or kit.items
@@ -9870,9 +10271,9 @@ function M.reskin(tag, modId, folder)
         return 0
     end
     local kit = soldierKits.copy(base) -- a copy, so units built on this kit keep the plain look
-    local pieces, count, detail, joined, items, line, shoulders, extras = P.load(modId, folder)
+    local pieces, count, detail, joined, items, line, shoulders, extras, fallen = P.load(modId, folder)
     kit.images, kit.detail, kit.joined, kit.items, kit.line, kit.extras = pieces, detail, joined or false, items, line, extras
-    setShoulders(kit, shoulders)
+    setShoulders(kit, shoulders, fallen)
     attach(kit, kitName, modId, folder, joined ~= nil)
     P.reskins[tag] = { kit = kit, poseKit = kitName, frames = {} }
     for alias, of in pairs(KIT_OF) do -- reskinning the sarge reskins the grunts too
@@ -10016,7 +10417,7 @@ function Look:pose(name)
     elseif pose then
         -- the engine draws some states with one pose (fire is aim): his own goes for both
         for other in pairs(self.own) do
-            if not self.own[other].from and self.base(other) == pose then pose = self:pose(other) break end
+            if not self.own[other].from and (self.base(other) == pose or pose.follows == other) then pose = self:pose(other) break end
         end
     end
     self.made[name] = pose or false

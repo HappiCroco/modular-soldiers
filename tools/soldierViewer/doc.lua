@@ -367,7 +367,7 @@ end
 function D:cut(name)
     local item, box = self.items[name], self.data.boxes[name]
     if not (item and item.piece) or self.data.drawing and self.data.drawing.pieces[name] then return end
-    self.kit.images[name] = modularSoldiers.painted.makePiece(item.pixels, box, self.boots and (name == "shinLeft" or name == "shinRight"), self.detail)
+    self.kit.images[name] = modularSoldiers.painted.makePiece(item.pixels, box, self.boots and (name == "shinLeft" or name == "shinRight"), self.detail, name)
 end
 
 -- The data changed: the kit, the look and every frame follow.

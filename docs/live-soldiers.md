@@ -40,7 +40,12 @@ one pixel of a 100x100 frame. The names are those of the [parts sheet](painting-
   first filled shape that is about as large as the piece is taken.
 
 On the group of a limb's upper half, `data-folds="0.5"` makes the creases in its crook weaker (0: none, 1: as usual, up to
-3) and `data-point="1.4"` lets the elbow or knee stand out more when it is bent.
+3) and `data-point="1.4"` lets the elbow or knee stand out more when it is bent. A half that points at the ground is
+pushed together to 0.72 of its length at most, and the rest goes in at the shoulder or hip: `data-squeeze="0.25"` lets it be
+pushed together further, so that a short sleeve's hem stays on the arm.
+
+`data-crease="333333 1.8"` on the same group draws the fold in the crook as one line of ink, in that colour and width, longer
+the more the limb is bent. It goes well with `data-folds="0"`, for men drawn in lines and flat colours.
 
 ## Values that change with the pose
 
@@ -58,9 +63,11 @@ attribute, so give one that suits a straight limb.
 |---|---|
 | `bend` | How far the limb is bent at elbow or knee, in degrees. 0 is straight |
 | `short` | How much of the limb is seen end on, 0 to 1 |
+| `cut` | How many units of this half are hidden at its end nearer to the body, because it is seen end on. On a forearm the elbow is at `y = cut`, so shade for the elbow goes there |
 | `turn` | Which way the piece points, in degrees |
 | `side` | 1 on the left of the picture, -1 on the right |
 | `lying` | 1 while he lies on his belly, otherwise 0 |
+| `fallen` | 1 on the ground, seen from the front, otherwise 0 |
 | `head` | How far his head is turned against his body, in degrees |
 | `raised` | For a part of his own on a limb: how far that limb is raised, 0 hanging down, 90 level |
 | `out` | For the same: how far the limb points to his outside, 0 straight ahead, 90 sideways, 180 back |
@@ -78,9 +85,9 @@ A group with `data-on` is a part the game's soldiers don't have, such as a satch
 
 | Attribute | What it says |
 |---|---|
-| `data-on` | What it moves with: `torso`, `head`, `leftArm`, `leftForearm`, `leftHand`, `leftThigh`, `leftShin`, and the same with `right` |
+| `data-on` | What it moves with: `torso`, `head`, `leftArm`, `leftForearm`, `leftHand`, `leftThigh`, `leftShin`, and the same with `right`. `hips` for the [fallen man](painting-units.md#the-fallen-man-in-pieces) |
 | `data-order` | What it lies over: legs 10, arms 20, body 30, head 40. Without it 34, on his back and under his head |
-| `data-poses` | When he wears it: `upright`, `hunched`, `lying`. Without it always |
+| `data-poses` | When he wears it: `upright`, `hunched`, `lying`, `fallen`. Without it always, except on the fallen man, who is seen from the front |
 | `data-line="none"` | No dark line round it |
 | `data-values="size:1 skirt:11"` | Numbers of its own. Its sums can use them by name, and the editor shows a field for each |
 
@@ -92,7 +99,7 @@ Mortar, shell, launchers, flare pistols, map, radio, binoculars, pistol and knif
 in the poses that need them. They lie where the game's own do, and those he carries in one hand follow that hand when you
 move the arm.
 
-To give him another one, draw a group with its name: `mortar`, `shell`, `bazooka`, `panzerfaust`, `panzerfaustFired`, `faust`,
+To give him another one, draw a group with its name: `mortar`, `shell`, `bazooka`, `bazookaFired`, `panzerfaust`, `panzerfaustFired`, `faust`,
 `flareTube`, `flarePistol`, `flarePistolUp` (pointed up, seen from the muzzle), `paper`, `map`, `handset`, `radio`,
 `binoculars`, `pistol` or `knife`. In the editor, a click on one of them under "What he holds" copies the ready-made one into
 his drawing for you to change. (0, 0) is the point where the pose puts it.

@@ -22,13 +22,19 @@ local GROUPS = {
     { "Arms", "upperArmLeft", "forearmLeft", "upperArmRight", "forearmRight" },
     { "Legs, lying down", "thighLeft", "shinLeft", "thighRight", "shinRight", "bootDown", "bootSide" },
     { "Hands", "handFist", "handOpen", "handGrip" },
+    { "Fallen, from the front", "deadHead", "deadChest", "deadHips", "deadUpperArmLeft", "deadForearmLeft", "deadUpperArmRight", "deadForearmRight",
+        "deadThighLeft", "deadShinLeft", "deadThighRight", "deadShinRight", "deadBootLeft", "deadBootRight", "deadFist", "deadPalm" },
 }
 local LABEL = { head = "Head", torso = "Torso, upright", torsoCrouch = "Torso, hunched", torsoProne = "Torso, lying flat", dead = "Body on the ground",
     upperArmLeft = "Left upper arm", forearmLeft = "Left forearm", upperArmRight = "Right upper arm", forearmRight = "Right forearm",
     thighLeft = "Left thigh", shinLeft = "Left shin", thighRight = "Right thigh", shinRight = "Right shin", bootDown = "Boot, toe down", bootSide = "Boot, on its side",
-    handFist = "Fist", handOpen = "Open hand", handGrip = "Gripping hand" }
+    handFist = "Fist", handOpen = "Open hand", handGrip = "Gripping hand",
+    deadHead = "Fallen: head", deadChest = "Fallen: chest", deadHips = "Fallen: hips", deadUpperArmLeft = "Fallen: left upper arm", deadForearmLeft = "Fallen: left forearm",
+    deadUpperArmRight = "Fallen: right upper arm", deadForearmRight = "Fallen: right forearm", deadThighLeft = "Fallen: left thigh", deadShinLeft = "Fallen: left shin",
+    deadThighRight = "Fallen: right thigh", deadShinRight = "Fallen: right shin", deadBootLeft = "Fallen: left boot", deadBootRight = "Fallen: right boot",
+    deadFist = "Fallen: closed hand", deadPalm = "Fallen: open hand" }
 -- What he holds in some poses (script_props.lua)
-local ITEMS = { mortar = "Mortar", shell = "Mortar shell", bazooka = "Bazooka", panzerfaust = "Panzerfaust", panzerfaustFired = "Panzerfaust, fired", faust = "Panzerfaust, short",
+local ITEMS = { mortar = "Mortar", shell = "Mortar shell", bazooka = "Bazooka", bazookaFired = "Bazooka, fired", panzerfaust = "Panzerfaust", panzerfaustFired = "Panzerfaust, fired", faust = "Panzerfaust, short",
     flareTube = "Flare", flarePistol = "Flare pistol", flarePistolUp = "Flare pistol, pointed up", paper = "Paper", map = "Map", handset = "Radio handset", radio = "Radio",
     wire = "Wire", binoculars = "Binoculars", pistol = "Pistol", knife = "Knife" }
 local function label(name)
@@ -507,12 +513,13 @@ local function used(name)
         pose = pose and doc:pose(state)
         pose = pose and (pose.flipY or pose)
         if pose then
-            local hit = name == "dead" and pose.dead or pose.helmet and (name == "head"
+            local fallen = soldierRig.isFallen(doc.kit, pose)
+            local hit = name == "dead" and pose.dead and not fallen or name:find("^dead%u") and fallen or not pose.dead and pose.helmet and (name == "head"
                 or name == "torsoProne" and pose.legs or name == "torsoCrouch" and pose.gear and not pose.legs or name == "torso" and not pose.gear and not pose.legs
                 or name:find("Arm") and true or name:find("forearm") and true or (name:find("thigh") or name:find("shin") or name:find("boot")) and pose.legs)
             for _, side in ipairs({ "left", "right" }) do
                 local own = doc.kit.joined and pose[side] and pose[side].grip and pose[side].grip.hand
-                hit = hit or name:find("^hand") and pose[side] and (doc.kit.images[own] and own or soldierRig.handPiece(pose[side], doc.kit.images)) == name
+                hit = hit or name:find("^hand") and pose[side] and (fallen or not pose.dead) and (doc.kit.images[own] and own or soldierRig.handPiece(pose[side], doc.kit.images)) == name
             end
             for _, p in ipairs(ITEMS[name] and pose.props or {}) do
                 hit = hit or p[1] .. (p.fired and p[1] == "panzerfaust" and "Fired" or p.bore and "Up" or "") == name and (not p.kit or p.kit == doc.poseKit or p.kit == soldierPoses.FAMILY[doc.poseKit])

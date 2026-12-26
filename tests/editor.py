@@ -134,6 +134,32 @@ try:
     assert 'transform="translate(1.2 0)" data-transform="translate(0.2 0) translate({out / 30} 0)"' in now, now
     q.done.clear()
 
+    # Layers: a hand and a thing are moved among the others, each by itself, and poses.lua says so.
+    q.on("Poses")
+    q.on("mortar1")
+    q.until(lambda: any(r.get("id") == "layer prop 2" for r in q.panels["inspector"]), "the layers")
+    for what in ("layer prop 2", "lower", "layer rightHand", "higher"):
+        q.tell("press", panel="inspector", id=what, button=1)
+        time.sleep(.3)
+    q.done.clear()
+    q.tell("save", turn=4)
+    q.until(lambda: "saved" in q.done, "the save with the layers")
+    now = read("poses.lua").partition("mortar1 = ")[2]
+    shell, hand = re.search(r'"shell", [^}]*layer = ([\d.]+)', now), re.search(r"order = \{ rightHand = ([\d.]+)", now)
+    assert shell and 20 < float(shell[1]) < 36 and hand and 15.5 < float(hand[1]) < 20.1, now
+    q.done.clear()
+
+    # The fallen man is posed like the others.
+    q.on("dead")
+    q.until(lambda: q.row("Hips turned"), "his joints")
+    q.on("Hips turned", 12)
+    q.until(lambda: (q.row("Hips turned") or (0, {}))[1].get("value") in (12, "12"), "his hips")
+    q.done.clear()
+    q.tell("save", turn=5)
+    q.until(lambda: "saved" in q.done, "the save with the fallen man")
+    assert re.search(r"dead = \{ waist = 12 \}", read("poses.lua")), read("poses.lua")
+    q.done.clear()
+
     # Live mode: he stops between two frames, and what he looks like there becomes a pose between them.
     q.on("Sets")
     q.on("Speed", 5)

@@ -36,10 +36,10 @@ local function tubeShine(w, h, fill, t)
     lg.rectangle("fill", -w * 0.18, -h / 2 + 1, w * 0.3, h - 2, 1, 1)
 end
 
--- Every thing that can be a picture or a drawing of its own. The last three are another view of the one they begin with:
+-- Every thing that can be a picture or a drawing of its own. The last four are another view of the one they begin with:
 -- a prop with fired = true or bore = true is drawn as that one where there is one.
 soldierProps.NAMES = { "bazooka", "faust", "panzerfaust", "flareTube", "flarePistol", "mortar", "shell", "paper", "map",
-    "handset", "binoculars", "pistol", "knife", "radio", "wire", "panzerfaustFired", "flarePistolUp" }
+    "handset", "binoculars", "pistol", "knife", "radio", "wire", "panzerfaustFired", "flarePistolUp", "bazookaFired" }
 
 -- The drawn ones, by name.
 local drawn

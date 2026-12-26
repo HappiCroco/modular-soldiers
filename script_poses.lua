@@ -341,7 +341,7 @@ P.bazookaFired = {
     helmet = { 9, -2.3, 0.9 }, body = { angle = 43.5 },
     left = { elbow = { -12, -18 }, hand = { -5, -8 }, radii = { 7, 7, 2 }, grip = { map = "grip" } },
     right = { elbow = { 30, 16 }, hand = { 32, 28.4 }, grip = { map = "hook" } },
-    props = { { "bazooka", -12, 0, 22, len = 88 } },
+    props = { { "bazooka", -12, 0, 22, len = 88, fired = true } },
 }
 
 -- ---------------------------------------------------------------------------
@@ -699,7 +699,13 @@ P["pinCover@axis"] = {
 
 -- the dead body: the front-view figure (script_dead.lua), its frame size
 -- the game's (the officer's is taller for his cap)
-P.dead = { dead = true, size = { 94, 116 } }
+-- The joints are for a man whose sheet has him in pieces (script_rig.lua: R.FALLEN), as the game's lie: on his back, one arm thrown
+-- down and out, the other straight out, one knee bent outwards. Everything is as in the other poses, but seen from the front.
+P.dead = { dead = true, size = { 94, 116 }, helmet = { -2.25, -30.05, 0.05 }, body = { angle = -2.3, x = -0.55, y = -0.25 }, waist = 2,
+    left = { hand = { -35.95, -11.3 }, elbow = { -22.4, -18.25 }, settled = { -35.95, -11.3, -22.4, -18.25 }, grip = { map = "knuckles" }, wrist = 0.35, wide = { 1.23, 0.96, 0.99 }, cuff = 8 },
+    right = { hand = { 36.75, -17.6 }, elbow = { 21, -20.3 }, settled = { 36.75, -17.6, 21, -20.3 }, grip = { map = "palm" }, wrist = -1.8, wide = { 0.96, 0.84, 0.91 }, cuff = 9.1 },
+    legs = { left = { hip = { -7.8, 12.5 }, knee = { -8.5, 26.45 }, foot = { -10.95, 42.15 }, wide = { 0.96, 0.94, 0.92 }, toe = -1 },
+        right = { hip = { 6.7, 13.35 }, knee = { 14.5, 26.1 }, foot = { 6.2, 41.55 }, wide = { 1.1, 0.94, 1.01 }, toe = 1 } } }
 P["dead@officer"] = { dead = true, size = { 94, 123 } }
 P["dead@volks"] = { dead = true, size = { 94, 118 } }
 
@@ -1524,15 +1530,150 @@ do
 end
 for key, j in pairs(soldierPoseEdits or {}) do if key == "reload8@sarge" then edited(key, j) end end
 
+for key, pose in pairs(P) do -- firing is aiming a little further back: poses of their own, so that they can stand apart
+    local kind, kit = key:match("^(%l-)[Ff]ire(@?.*)$")
+    if kind and type(pose) == "table" and (kind == "" and P["aim" .. kit] == pose or kind == "prone" and P["proneAim" .. kit] == pose) then
+        P[key] = clone(pose)
+        P[key].follows = kind == "" and "aim" or "proneAim" -- a soldier's own aim still goes for both (script_sets.lua)
+    end
+end
+-- The hands the game draws for one pose or a few, by the pieces a joined man may have for them. Without that piece it is the hand his grip says.
+local MORTAR, FLARE = "handCup", { left = "handFlare" }
+local HANDS = {
+    unjam1 = { right = "handSplay" }, unjam2 = { right = "handSplay" }, attack1 = { right = "handSplay" }, attack2 = { right = "handSplay" }, attack3 = { right = "handSplay" }, attack4 = { right = "handSplay" },
+    reload8 = { right = "handSplay" }, reload9 = { right = "handSplay" }, reload10 = { right = "handSplay" },
+    reload4 = { left = "handFinger" }, reload5 = { right = "handOpen" }, reload6 = { right = "handOpen" }, reload7 = { left = "handSlim", right = "handOpen" },
+    faustToss = { left = "handStar", right = "handStar" }, fragThrow3 = { left = "handStar" }, fragThrow2 = { left = "handFrag" }, faustFired = { right = "handTube" },
+    bazooka = { right = "handTrigger" }, bazookaFired = { right = "handRing" }, brief = { left = "handEdge" }, call = { left = "handCall" },
+    flare2 = FLARE, flare6 = FLARE, flare4 = { left = "handTwo" }, pinCover = { left = "handFar", right = "handFlat" }, pinned = { left = "handRest" }, proneAim = { right = "handWrap" }, proneFire = { right = "handWrap" },
+    mortar1 = { left = "handShell", right = MORTAR }, mortar2 = { left = "handLow", right = MORTAR }, mortar3 = { left = "handDrop", right = MORTAR }, mortar4 = { left = "handRing", right = MORTAR },
+}
+for key, pose in pairs(P) do
+    local name = type(pose) == "table" and key:match("^[^@]+")
+    for side, hand in pairs(name and not pose.flipY and HANDS[name] or {}) do
+        local arm, like = pose[side], P[name] and P[name][side]
+        if arm and arm.grip and like and like.grip and arm.grip.map == like.grip.map and not arm.grip.hand then
+            pose[side] = clone(arm)
+            pose[side].grip.hand = hand
+        end
+    end
+end
+
+-- How a joined man stands (script_rig.lua: R.joinedPose). The poses above were traced for the simple parts, by eye and from small
+-- frames; these are the same poses with the joints that lay a joined man on the game's own pictures, found by measuring: allied_*.png,
+-- and axis_*.png where the Germans do something else. An elbow that hangs lies close to his body, with the forearm as the longer half.
+-- wrist: how far the hand is bent against the forearm. Made with match.py of the modular-soldiers-art skill.
+local STANDS = {
+    idle = { helmet = { 3.85, 0.5, 8.35 }, body = { angle = -0.15, x = -0.35, y = -0.3 }, left = { hand = { -9.95, 8.15 }, elbow = { -21.5, -4.65 }, wrist = -7.9, wide = { 1.09, 1.18, 1.18 }, cuff = 4.3 }, right = { hand = { 12.3, 21.2 }, elbow = { 20.85, -0.45 }, wrist = -1.45, wide = { 1.09, 1.15, 1.08 }, cuff = 11.1 } },
+    aim = { helmet = { -0.65, 0.2, 19.25 }, body = { angle = 43.45, x = -1.3, y = -0.75 }, left = { hand = { -11.1, -2.8 }, elbow = { -17.45, -17.95 }, wrist = -13.6, wide = { 1.08, 1.22, 1.19 }, cuff = 3.85 }, right = { hand = { -8.05, 18.2 }, elbow = { 8.3, 10.35 }, wrist = 13.65, wide = { 0.93, 1.11, 0.8 }, cuff = 4.35 } },
+    fire = { helmet = { -0.7, -1.55, 17.65 }, body = { angle = 43.4, x = -1.35, y = -1 }, left = { hand = { -11.05, -4.85 }, elbow = { -17.2, -19.95 }, wrist = -13.75, wide = { 0.97, 1.26, 1.24 }, cuff = 3.5 }, right = { hand = { -8.05, 16.2 }, elbow = { 8.05, 8.6 }, wrist = 13.3, wide = { 0.93, 1.08, 0.8 }, cuff = 4.4 } },
+    reload1 = { helmet = { -7.4, -0.75, -1 }, body = { angle = -43.7, x = 0.7, y = 0.6 }, left = { hand = { -14.45, 22.2 }, elbow = { -21.05, 12.5 }, wrist = -4.3, wide = { 0.95, 0.83, 1.25 }, cuff = 7 }, right = { hand = { 24.2, 2.3 }, elbow = { 14.75, -14.3 }, wrist = 6.15, wide = { 1.08, 0.77, 0.8 }, cuff = 6.75 } },
+    reload2 = { helmet = { -7.35, -0.7, -18.75 }, body = { angle = -43.15, x = 0.65, y = 0.4 }, left = { hand = { 21.1, 22.85 }, elbow = { -3.3, 13.3 }, wrist = -0.5, wide = { 0.6, 0.8, 1 }, cuff = 6.7 }, right = { hand = { 24.25, 2.4 }, elbow = { 14.6, -14.4 }, wrist = 6.6, wide = { 1.1, 0.79, 0.81 }, cuff = 7 } },
+    reload3 = { helmet = { -7.8, -0.5, 2.8 }, body = { angle = -43, x = 0.45, y = 0.45 }, left = { hand = { -33.85, 35.45 }, elbow = { -28.55, 15.05 }, wrist = 1.05, wide = { 0.82, 0.88, 1 }, cuff = 7 }, right = { hand = { 24.2, 2.55 }, elbow = { 14.3, -14.45 }, wrist = 7.25, wide = { 1.04, 0.8, 0.87 }, cuff = 7.15 } },
+    reload4 = { helmet = { -7.25, -0.3, -17.45 }, body = { angle = -43.9, x = 0.6, y = 0 }, left = { hand = { 1.45, 9.35 }, elbow = { -12.85, 8 }, wrist = 13.2, wide = { 0.86, 0.89, 0.98 }, cuff = 7.15 }, right = { hand = { 24.35, 2.55 }, elbow = { 14.6, -14.6 }, wrist = 5.75, wide = { 1, 0.8, 0.8 }, cuff = 6.75 } },
+    reload5 = { helmet = { -1.35, -2.6, -9.4 }, body = { angle = -43.35, x = 0.65, y = 0.65 }, left = { hand = { 15.1, 20.95 }, elbow = { -5.5, 13.85 }, wrist = 0.15, wide = { 1.09, 0.9, 0.99 }, cuff = 6.65 }, right = { hand = { 26.05, 2.1 }, elbow = { 20.95, -18.55 }, wrist = 11.2, wide = { 0.97, 0.79, 0.84 }, cuff = 6.9 } },
+    reload6 = { helmet = { -1.45, -2.35, 8.8 }, body = { angle = -43.6, x = 0.7, y = 0.25 }, left = { hand = { -6.7, 34.3 }, elbow = { -13.85, 16.6 }, wrist = 8.9, wide = { 1.01, 0.82, 1.04 }, cuff = 5.3 }, right = { hand = { 25.45, 2.4 }, elbow = { 21.7, -17.8 }, wrist = 7.85, wide = { 0.92, 0.83, 0.99 }, cuff = 9.9 } },
+    reload7 = { helmet = { -1.4, -2.45, -10.15 }, body = { angle = -43.6, x = 0.6, y = 0.3 }, left = { hand = { 13.8, 22.2 }, elbow = { -5.05, 14.3 }, wrist = 10.35, wide = { 1.12, 0.93, 0.97 }, cuff = 6.8 }, right = { hand = { 25.85, 2.4 }, elbow = { 21.55, -17.95 }, wrist = 9.2, wide = { 0.95, 0.83, 0.87 }, cuff = 8.15 } },
+    reload8 = { helmet = { 0.55, -1.1, -10 }, body = { angle = -43.7, x = 0.65, y = 0.4 }, left = { hand = { 11.7, 22.8 }, elbow = { -10.85, 11.2 }, wrist = 0.45, wide = { 1.04, 1.13, 1.25 }, cuff = 11.25 }, right = { hand = { 18.75, 0.15 }, elbow = { 17.5, -20.25 }, wrist = 11, wide = { 1.17, 1.09, 0.96 }, cuff = 10.3 } },
+    reload9 = { helmet = { -0.5, -0.05, -13.15 }, body = { angle = -44.2, x = 0.8, y = -0.15 }, left = { hand = { 10.7, 23.8 }, elbow = { -12.2, 12.2 }, wrist = 2.05, wide = { 1.05, 1.05, 1.25 }, cuff = 11.3 }, right = { hand = { 22.9, -14.05 }, elbow = { 9.5, -28.65 }, wrist = 10.75, wide = { 0.94, 1.25, 1.01 }, cuff = 10.1 } },
+    reload10 = { helmet = { 0.5, -1.05, -12.55 }, body = { angle = -43.65, x = 0.75, y = 0.4 }, left = { hand = { 11.8, 22.8 }, elbow = { -11.6, 11.25 }, wrist = 2.55, wide = { 1.03, 1.05, 1.25 }, cuff = 11.25 }, right = { hand = { 18.7, 0.05 }, elbow = { 17.55, -20 }, wrist = 10.7, wide = { 1.15, 1.16, 0.98 }, cuff = 10.35 } },
+    unjam1 = { helmet = { -11.45, -16.25, -11.3 }, body = { angle = -43.4, x = 0.75, y = 0.3 }, left = { hand = { -18.2, 6.1 }, elbow = { -24.85, -3.5 }, wrist = -4.05, wide = { 1, 0.83, 1.25 }, cuff = 7.1 }, right = { hand = { -2.7, -5.1 }, elbow = { 3.6, -25.05 }, wrist = 4.8, wide = { 1.25, 1.25, 1.19 }, cuff = 6.4 } },
+    unjam2 = { helmet = { -12.25, -15.35, -1.2 }, body = { angle = -43.75, x = 0.65, y = 0.25 }, left = { hand = { -19.35, 7.6 }, elbow = { -26.05, -2.15 }, wrist = -3.35, wide = { 1.01, 0.81, 1.25 }, cuff = 7.3 }, right = { hand = { 7.05, -9.05 }, elbow = { 13.05, -30.7 }, wrist = 9.75, wide = { 1.18, 1.14, 1.04 }, cuff = 10.9 } },
+    attack1 = { helmet = { -7.35, -0.75, 2.25 }, body = { angle = -43.9, x = 0.65, y = 0.45 }, left = { hand = { -14.45, 22.2 }, elbow = { -21.1, 12.4 }, wrist = -4.25, wide = { 1, 0.82, 1.25 }, cuff = 6.8 }, right = { hand = { 23.55, 4.65 }, elbow = { 14.4, -14.65 }, wrist = -1.35, wide = { 0.96, 0.79, 0.86 }, cuff = 6.65 } },
+    attack2 = { helmet = { -14.95, -4.75, 7.3 }, body = { angle = 18.85, x = -0.35, y = 0.7 }, left = { hand = { -36.05, -6.95 }, elbow = { -27.4, -20.5 }, wrist = -7.6, wide = { 0.98, 0.8, 1.25 }, cuff = 6.45 }, right = { hand = { -5.95, 24.55 }, elbow = { 7.15, 7.75 }, wrist = -2.4, wide = { 1, 0.8, 0.83 }, cuff = 6.35 } },
+    attack3 = { helmet = { -14.95, -4.75, 7.3 }, body = { angle = 18.85, x = -0.35, y = 0.7 }, left = { hand = { -36.05, -6.95 }, elbow = { -27.4, -20.5 }, wrist = -7.6, wide = { 0.98, 0.8, 1.25 }, cuff = 6.45 }, right = { hand = { -5.95, 24.55 }, elbow = { 7.15, 7.75 }, wrist = -2.4, wide = { 1, 0.8, 0.83 }, cuff = 6.35 } },
+    attack4 = { helmet = { -7.35, -0.75, 2.25 }, body = { angle = -43.9, x = 0.65, y = 0.45 }, left = { hand = { -14.45, 22.2 }, elbow = { -21.1, 12.4 }, wrist = -4.25, wide = { 1, 0.82, 1.25 }, cuff = 6.8 }, right = { hand = { 23.55, 4.65 }, elbow = { 14.4, -14.65 }, wrist = -1.35, wide = { 0.96, 0.79, 0.86 }, cuff = 6.65 } },
+    parry = { helmet = { -1.5, 1.35, -13.2 }, body = { angle = 3, x = 0.35, y = 0.2 }, left = { hand = { -16.95, 20.9 }, elbow = { -16.05, 6 }, wrist = 1.2, wide = { 0.8, 0.92, 1.18 }, cuff = 8.3 }, right = { hand = { 15.95, 20.9 }, elbow = { 14.85, 3.8 }, wrist = -1.5, wide = { 0.83, 1.1, 1.13 }, cuff = 8.1 } },
+    analyze = { helmet = { -4.05, -13.2, -36.25 }, body = { angle = -16, x = -0.75, y = 0.35 }, left = { hand = { -14.2, 0.3 }, elbow = { -21.55, -8.75 }, wrist = -6.05, wide = { 1.38, 0.99, 1.2 }, cuff = 6.6 }, right = { hand = { 25.8, -18.6 }, elbow = { 15.05, -22.75 }, wrist = 1.9, wide = { 1.05, 0.99, 1.14 }, cuff = 5.7 } },
+    brief = { helmet = { -3.05, -14.7, -13.85 }, body = { angle = -16.25, x = -0.5, y = 0.6 }, left = { hand = { -20.4, 10.35 }, elbow = { -25.1, -2.65 }, wrist = -20.15, wide = { 1.24, 1.19, 1.14 }, cuff = 6.45 }, right = { hand = { 26.8, -19.85 }, elbow = { 16.2, -23.95 }, wrist = 1.85, wide = { 1.04, 0.91, 1.03 }, cuff = 5.4 } },
+    call = { helmet = { 7.6, 1.4, 37.55 }, body = { angle = -10.4, x = 0.25, y = -0.65 }, left = { hand = { -2.6, 6.75 }, elbow = { -11.3, 0.2 }, wrist = 25.55, wide = { 1.45, 1.24, 1.25 }, cuff = 6.7 }, right = { hand = { 34.4, 4.4 }, elbow = { 27.7, -4.9 }, wrist = 1.25, wide = { 0.87, 1.19, 1.02 }, cuff = 5.35 } },
+    crew = { helmet = { -0.55, 9.45, 4.05 }, body = { angle = 0, x = 0, y = -0.75 } },
+    observe = { helmet = { 9, -2.5, 16.7 }, body = { angle = -0.05, x = -0.3, y = -1.05 }, left = { hand = { -2, 11.4 }, elbow = { -7.4, -4.35 }, wrist = 5.35, wide = { 0.89, 1.01, 1.03 }, cuff = 3.6 }, right = { hand = { 33.8, 4.8 }, elbow = { 29.3, -5.9 }, wrist = 0.45, wide = { 1.02, 0.87, 1.14 }, cuff = 5.75 } },
+    faustToss = { helmet = { 6.85, 1.1, -4.95 }, body = { angle = 42.9, x = -1.35, y = -0.45 }, left = { hand = { -33.75, -8.55 }, elbow = { -17.15, -13.45 }, wrist = 5.3, wide = { 1.02, 0.69, 0.99 }, cuff = 3.95 }, right = { hand = { -1.8, 23.35 }, elbow = { 11.8, 15.15 }, wrist = -5.3, wide = { 0.8, 0.79, 1.05 }, cuff = 4.4 } },
+    faustFired = { helmet = { 1.25, 2.05, 11.7 }, body = { angle = 43.2, x = -1.85, y = -0.5 }, left = { hand = { -9.35, -1 }, elbow = { -16, -16.3 }, wrist = -11.7, wide = { 1.13, 1.25, 1.24 }, cuff = 6.8 }, right = { hand = { -2.8, 16.95 }, elbow = { 10, 13.55 }, wrist = -7, wide = { 0.88, 0.94, 1.25 }, cuff = 3.15 } },
+    fragThrow1 = { helmet = { -1.2, -0.3, -1.25 }, body = { angle = 43.35, x = -1.45, y = -1.35 }, left = { hand = { -11.7, -3.75 }, elbow = { -18.5, -19.65 }, wrist = -13.65, wide = { 1.11, 1.21, 1.11 }, cuff = 7.4 }, right = { hand = { 17.75, 21.8 }, elbow = { 16, 10.5 }, wrist = 0.45, wide = { 1.2, 0.94, 1.04 }, cuff = 6 } },
+    fragThrow2 = { helmet = { 6.25, 2.95, -18.65 }, body = { angle = 43.55, x = -1.2, y = -1.75 }, left = { hand = { -24.15, -26.1 }, elbow = { -6.3, -26.3 }, wrist = -9.15, wide = { 0.8, 0.79, 0.94 }, cuff = 6.5 }, right = { hand = { 25.3, 24.65 }, elbow = { 23.5, 13.45 }, wrist = 0.8, wide = { 1.19, 0.97, 1.19 }, cuff = 5.8 } },
+    fragThrow3 = { helmet = { -6.95, -8.8, 8.4 }, body = { angle = -23.35, x = 1.2, y = 0.6 }, left = { hand = { -20.3, 26.75 }, elbow = { -23.65, 8.15 }, wrist = 3.05, wide = { 1.1, 0.77, 0.91 }, cuff = 4.9 }, right = { hand = { 23.3, -17.55 }, elbow = { 12.3, -20.45 }, wrist = 1.9, wide = { 1.02, 1.01, 1.05 }, cuff = 5.5 } },
+    flare1 = { helmet = { -0.8, -1.8, -1.8 }, body = { angle = 43.3, x = -1.35, y = -1.25 }, left = { hand = { -11, -5.25 }, elbow = { -17.8, -20.9 }, wrist = -15.35, wide = { 1.13, 1.25, 1.05 }, cuff = 6.8 }, right = { hand = { 18.15, 20.45 }, elbow = { 16.15, 9.2 }, wrist = -0.6, wide = { 1.13, 0.91, 0.99 }, cuff = 5.75 } },
+    flare2 = { helmet = { 10.2, -11.55, -15.8 }, body = { angle = 44, x = -1.4, y = -1.75 }, left = { hand = { -28.45, -15.2 }, elbow = { -15.7, -35.15 }, wrist = -8.65, wide = { 1.15, 0.77, 1.24 }, cuff = 10.2 }, right = { hand = { 29.15, 10.25 }, elbow = { 27.2, -0.9 }, wrist = 1.1, wide = { 1.05, 0.94, 1.11 }, cuff = 5.75 } },
+    flare3 = { helmet = { -4.2, -9.4, 44.65 }, body = { angle = -25.2, x = 0.9, y = -1.8 }, left = { hand = { -23.2, 26.65 }, elbow = { -24.1, 2.1 }, wrist = -0.25, wide = { 1.25, 0.74, 0.99 }, cuff = 5.25 }, right = { hand = { 25.8, -22.05 }, elbow = { 14.5, -24.3 }, wrist = 0.35, wide = { 0.95, 0.96, 1.08 }, cuff = 5.65 } },
+    flare4 = { helmet = { -7.2, -9.05, 41.65 }, body = { angle = -25.3, x = 0.9, y = -2.05 }, left = { hand = { -27.4, 15.95 }, elbow = { -26.5, 0.45 }, wrist = -3.9, wide = { 1.25, 0.78, 0.93 }, cuff = 8.5 }, right = { hand = { 22.8, -21.7 }, elbow = { 11.75, -24.5 }, wrist = -1.85, wide = { 1.23, 0.89, 1.19 }, cuff = 6.05 } },
+    flare5 = { helmet = { -4.2, -9.4, 42.4 }, body = { angle = -25.3, x = 0.9, y = -1.85 }, left = { hand = { -23.2, 26.65 }, elbow = { -24.1, 2.2 }, wrist = -0.45, wide = { 1.26, 0.73, 1.01 }, cuff = 5 }, right = { hand = { 25.8, -22.05 }, elbow = { 14.65, -24.3 }, wrist = -0.25, wide = { 0.97, 0.96, 1.06 }, cuff = 5.7 } },
+    flare6 = { helmet = { 10.2, -11.55, -17.35 }, body = { angle = 43.8, x = -1.4, y = -1.75 }, left = { hand = { -28.2, -15.5 }, elbow = { -15.25, -35.05 }, wrist = -10.1, wide = { 1.14, 0.78, 1.25 }, cuff = 10.25 }, right = { hand = { 29.15, 10.3 }, elbow = { 27.65, -0.9 }, wrist = -0.95, wide = { 1.23, 0.89, 1.08 }, cuff = 5.8 } },
+    flare7 = { helmet = { -0.7, -1.8, -1.25 }, body = { angle = 43.3, x = -1.45, y = -1.25 }, left = { hand = { -11.05, -5.3 }, elbow = { -17.4, -20.75 }, wrist = -14.8, wide = { 1.13, 1.25, 1.19 }, cuff = 4.65 }, right = { hand = { 18.3, 20.3 }, elbow = { 16.25, 9.1 }, wrist = 3.2, wide = { 0.87, 1.02, 0.97 }, cuff = 5.5 } },
+    mortar1 = { helmet = { 1.3, 3.8, 31.1 }, body = { angle = 86.8, x = 1.55, y = -2.8 }, left = { hand = { -13.75, -21.05 }, elbow = { 0.75, -18.45 }, wrist = -3.6, wide = { 1.03, 0.87, 0.8 }, cuff = 4.05 }, right = { hand = { -21.4, 19.05 }, elbow = { -0.6, 21.1 }, wrist = 4.15, wide = { 0.93, 0.82, 0.8 }, cuff = 10.55 } },
+    mortar2 = { helmet = { 2.05, 3.7, 32.55 }, body = { angle = 87.8, x = 1.65, y = -2.9 }, left = { hand = { -21.8, -6.5 }, elbow = { -3.85, -11.85 }, wrist = 0.35, wide = { 0.8, 0.82, 1.01 }, cuff = 7.35 }, right = { hand = { -20.35, 19.3 }, elbow = { -0.8, 21.1 }, wrist = 3.95, wide = { 1.03, 0.79, 0.7 }, cuff = 7.4 } },
+    mortar3 = { helmet = { 1.8, 3.8, 32.65 }, body = { angle = 87.3, x = 1.65, y = -2.9 }, left = { hand = { -21.15, 7.3 }, elbow = { -1.75, -10.7 }, wrist = -22.8, wide = { 0.84, 0.94, 0.79 }, cuff = 6.4 }, right = { hand = { -20.8, 18.95 }, elbow = { -0.7, 21.15 }, wrist = 3.75, wide = { 0.97, 0.83, 0.81 }, cuff = 11 } },
+    mortar4 = { helmet = { 1.8, 3.7, 34.1 }, body = { angle = 86.5, x = 1.65, y = -2.65 }, left = { hand = { -20.4, -26.45 }, elbow = { -4.4, -23.9 }, wrist = -5.6, wide = { 0.95, 0.79, 0.99 }, cuff = 7.65 }, right = { hand = { -20.9, 19.1 }, elbow = { 1, 20.8 }, wrist = 5.6, wide = { 0.81, 0.87, 0.8 }, cuff = 10.95 } },
+    bazooka = { helmet = { 0.05, 6.8, 15.55 }, body = { angle = 43.1, x = -1.25, y = -1 }, left = { hand = { -13.2, 9.6 }, elbow = { -16.4, -12.45 }, wrist = 12, wide = { 1.15, 1.26, 1.24 }, cuff = 6.45 }, right = { hand = { -8.25, 29.25 }, elbow = { 9.45, 18.05 }, wrist = -18.55, wide = { 0.83, 0.86, 1.06 }, cuff = 9.3 } },
+    bazookaFired = { helmet = { 8.2, -1.3, -7.35 }, body = { angle = 44.5, x = -1.55, y = -1.4 }, left = { hand = { -6.05, -0.75 }, elbow = { -8.05, -20.5 }, wrist = 11, wide = { 0.8, 1.25, 1.18 }, cuff = 5.35 }, right = { hand = { 30.3, 24.85 }, elbow = { 25.65, 9.95 }, wrist = 4.9, wide = { 1.25, 0.79, 0.93 }, cuff = 7.5 } },
+    pinCover = { helmet = { -5.15, 10.45, 15.7 }, body = { angle = -0.1, x = 0.3, y = -1.5 }, left = { hand = { -29.9, 2.55 }, elbow = { -25.3, -12.55 }, wrist = 22.2, wide = { 0.81, 0.86, 0.99 }, cuff = 7.6 }, right = { hand = { 25.3, 8.9 }, elbow = { 17.55, 0.85 }, wrist = 6.4, wide = { 0.79, 0.84, 1.25 }, cuff = 5.7 } },
+    ["pinned@allied"] = { helmet = { -2.45, 43.95, 18.85 }, body = { angle = 0.35, x = 3.4, y = -0.4 }, left = { hand = { -14.8, 47.5 }, elbow = { -25.25, 33.35 }, wrist = -5.3, wide = { 0.84, 1.2, 0.91 }, cuff = 5.75 }, right = { hand = { -25.3, 33.4 }, elbow = { 4.4, 37.8 }, wrist = 1.85, wide = { 1.21, 1.09, 0.86 }, cuff = 6.65 }, legs = { left = { hip = { -5.2, -3.15 }, knee = { -11.4, -20.3 }, foot = { -16.9, -43.55 }, wide = { 1.35, 1.01, 1.25 } }, right = { hip = { 10.45, -2.35 }, knee = { 22.75, -18.6 }, foot = { 10.55, -37.7 }, footAngle = 73.2, wide = { 0.7, 1.09, 0.83 } } } },
+    proneAim = { helmet = { 2.2, 38.2, 2.15 }, body = { angle = -0.45, x = 0.15, y = -0.65 }, left = { hand = { 6.55, 55.2 }, elbow = { -19.45, 41.6 }, wrist = -11.5, wide = { 0.6, 0.95, 1.11 }, cuff = 6.2 }, right = { hand = { 7.45, 43.85 }, elbow = { 25, 27.45 }, wrist = 5.5, wide = { 0.86, 1.24, 0.9 }, cuff = 5.9 }, legs = { left = { hip = { -9.3, -7 }, knee = { -22.45, -24.1 }, foot = { -10.7, -43.1 }, footAngle = 70.2, wide = { 0.69, 1.11, 0.8 } }, right = { hip = { 5.45, -9.05 }, knee = { 11.8, -26.55 }, foot = { 16.95, -49.1 }, wide = { 1.3, 1.03, 1.17 } } } },
+    proneFire = { helmet = { 1.9, 37.35, 7.2 }, body = { angle = -0.45, x = 0.4, y = -0.8 }, left = { hand = { 6.55, 54.2 }, elbow = { -19.15, 40.5 }, wrist = -11.9, wide = { 0.6, 1, 1.12 }, cuff = 6.25 }, right = { hand = { 7.45, 42.95 }, elbow = { 25.05, 26.5 }, wrist = 4.55, wide = { 0.8, 1.19, 1.04 }, cuff = 5.85 }, legs = { left = { hip = { -9.05, -7.8 }, knee = { -22.55, -25.05 }, foot = { -10.6, -44.05 }, footAngle = 71.4, wide = { 0.69, 1.1, 0.83 } }, right = { hip = { 5.45, -10.1 }, knee = { 11.8, -27.65 }, foot = { 16.95, -50.1 }, wide = { 1.3, 1.03, 1.16 } } } },
+    ["bazooka1@axis"] = { helmet = { 2.6, -7.6, -8.7 }, body = { angle = -45 }, left = { hand = { 9.6, 16 }, elbow = { -5.1, -1.5 }, wrist = 25 }, right = { hand = { 12.9, -8.9 }, elbow = { 20.8, -25.8 }, wrist = 7.5 } },
+    ["bazooka2@axis"] = { helmet = { 2.6, -7.6, -8.7 }, body = { angle = -47 }, left = { hand = { 8, 12.5 }, elbow = { -8.3, 3.7 }, wrist = 14 }, right = { hand = { 12.9, -8.9 }, elbow = { 20.8, -25.8 }, wrist = 7.5 } },
+    ["bazooka3@axis"] = { helmet = { -10.4, -7.6, -0.5 }, body = { angle = -47 }, left = { hand = { -5.2, 27.6 }, elbow = { -20.7, 6.5 }, wrist = 4.1 }, right = { hand = { 31.6, -16.1 }, elbow = { 5.9, -20.8 }, wrist = -8.5 } },
+    ["call@axis"] = { helmet = { 10.8, 1, -20 }, body = { angle = -15.6 }, left = { hand = { -2.5, 20.7 }, elbow = { -1.9, 8.1 }, wrist = 25 }, right = { hand = { 38, 5.2 }, elbow = { 25.3, -15.4 }, wrist = -13.4 } },
+    ["pinCover@axis"] = { helmet = { -2, 19, -6 }, body = { angle = -2 }, left = { hand = { -4, 24.4 }, elbow = { -25.2, 20.1 }, wrist = 3.5 }, right = { hand = { 22.8, 12.1 }, elbow = { 11.4, 7.3 }, wrist = -6.3 } },
+    pinned = { helmet = { 5.3, 42.8, 6 }, body = { angle = 0 }, left = { hand = { -10.9, 46.5 }, elbow = { -19.7, 38.4 }, wrist = 6.3 }, right = { hand = { 13.7, 48 }, elbow = { 26.1, 32.6 }, wrist = -0.7 }, legs = { left = { hip = { -6, -1.5 }, knee = { -24.5, -19 }, foot = { -7, -36 }, footAngle = 85 }, right = { hip = { 7.9, -10 }, knee = { 14.8, -36.3 }, foot = { 17, -52 } } } },
+    ["proneAim@axis"] = { helmet = { 5.3, 36.8, 6 }, body = { angle = 0 }, left = { hand = { 7, 55.2 }, elbow = { -15, 44.8 }, wrist = -9.8 }, right = { hand = { 8.9, 41.4 }, elbow = { 25.8, 25.8 }, wrist = -9.8 }, legs = { left = { hip = { -10, -11 }, knee = { -24.5, -26.5 }, foot = { -5, -43 }, footAngle = 100 }, right = { hip = { 5.8, -9.5 }, knee = { 12.6, -34 }, foot = { 17.3, -58 } } } },
+    ["proneFire@axis"] = { helmet = { 5.4, 35.8, 6 }, body = { angle = 0 }, left = { hand = { 6.7, 54.3 }, elbow = { -15.1, 43.6 }, wrist = -8.4 }, right = { hand = { 8.3, 41.2 }, elbow = { 25.7, 24.8 }, wrist = -7.1 }, legs = { left = { hip = { -6.2, -7.9 }, knee = { -24.5, -27.5 }, foot = { -5, -44 }, footAngle = 100 }, right = { hip = { 6.3, -13.2 }, knee = { 13.5, -37.5 }, foot = { 17, -59 } } } },
+}
+do
+    -- Two names can be one pose (fire is aim), so the first one counts. A kit's own version of a pose takes the one whose hands are in the
+    -- same places; its legs stay its own.
+    local function near(a, b)
+        for _, side in ipairs({ "left", "right" }) do
+            local p, q = a[side] and a[side].hand, b[side] and b[side].hand
+            if (p ~= nil) ~= (q ~= nil) or p and (p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 > 12 then return false end
+        end
+        return true
+    end
+    local names = {}
+    for name in pairs(STANDS) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        if P[name] and not P[name].stands then P[name].stands = STANDS[name] end
+    end
+    for key, pose in pairs(P) do
+        local name = type(pose) == "table" and not pose.stands and key:match("^(.-)@")
+        for _, of in ipairs(name and { name, name .. "@allied", name .. "@axis" } or {}) do
+            if P[of] and STANDS[of] and near(pose, P[of]) then
+                pose.stands = {}
+                for k, v in pairs(STANDS[of]) do if k ~= "legs" then pose.stands[k] = v end end
+                break
+            end
+        end
+    end
+end
+
+-- Every unit's fallen man lies in the same pose. A frame that is higher, for a cap, has him lower by half of that.
+for key, pose in pairs(P) do
+    if type(pose) == "table" and key:match("^dead@") then
+        local d = pose.size and (pose.size[2] - P.dead.size[2]) / 2 or 0
+        local own = clone(P.dead)
+        for _, points in ipairs({ { own.helmet }, { own.left.hand, own.left.elbow }, { own.right.hand, own.right.elbow } }) do for _, p in ipairs(points) do p[2] = p[2] + d end end
+        for _, side in ipairs({ "left", "right" }) do
+            own[side].settled[2], own[side].settled[4] = own[side].settled[2] + d, own[side].settled[4] + d
+            for _, joint in ipairs({ "hip", "knee", "foot" }) do own.legs[side][joint][2] = own.legs[side][joint][2] + d end
+        end
+        for name, value in pairs(own) do if pose[name] == nil then pose[name] = value end end
+    end
+end
+
 -- Where these lie for a joined man, whose hand is drawn whole and closes round what it holds (script_rig.lua: R.joinedPose).
 for _, pose in pairs(P) do
     for _, p in ipairs(type(pose) == "table" and pose.props or {}) do
-        if p[1] == "shell" then p.joined = { 4, 10, 0, hand = "left", layer = "mid" }
-        elseif p[1] == "flareTube" then p.joined = { p[2], p[3] + 1, p[4], layer = "mid" }
-        elseif p[1] == "handset" then p.joined = { 1, 8, 75, hand = "left", layer = "mid" }
+        if p[1] == "shell" then p.joined = { 3, 5.5, 0, hand = "left", layer = "over" } -- between thumb and fingers
+        elseif p[1] == "mortar" then
+            p.joined = { layer = "mid" }
+            pose.order = pose.order or { rightHand = 15.5 } -- it lies on the hand that steadies it, whose fingers and thumb come up round its cup
+        elseif p[1] == "paper" and p[4] == -15 then p.joined = { p[2] - 1.5, p[3] - 0.6, -5.5 }
+        elseif p[1] == "handset" then p.joined = { 1.7, 11.5, 75, hand = "left", layer = "mid" }
         elseif p[1] == "knife" then p.joined = { -3, 5, -72, hand = p.hand, layer = "mid" } -- the blade out past his thumb
         elseif p[1] == "radio" then p.joined = { p[2] + 3, p[3] + 1.5, p[4], layer = "mid" }
-        elseif p[1] == "flarePistol" and not p.bore then pose.left.grip.hand = "handGrip"
+        elseif p[1] == "bazooka" and pose == P.bazookaFired then p.joined = { -10.7, -0.8, 27.5 }
         elseif p.hand then p.joined = { -p[2], -p[3], 180, hand = p.hand, layer = p.layer } end
     end
 end

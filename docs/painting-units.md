@@ -29,7 +29,8 @@ Each folder in [`templates/`](../templates/) is one kit, drawn by the mod piece 
   with it.
 
 Start from the kit your unit is closest to: `templates/axis/` for a German rifleman, `templates/allied/` for a US
-one. `templates/mannequin/` is the German kit in plain greys, the easiest to paint from scratch.
+one. `templates/mannequin/` is the German kit in plain greys, the easiest to paint from scratch. `templates/rifleman/` is a US
+rifleman whose limbs flow into each other, with [the fallen man in pieces](#the-fallen-man-in-pieces).
 
 ## 2. The pieces
 
@@ -51,7 +52,7 @@ shows soldiers at half size, so the boxes are twice the size he appears on scree
 | `shinLeft`, `shinRight` | Knee to ankle, including any gaiter | Hangs from the knee, stretched to the ankle |
 | `bootDown` | Complete boot with its toe dug in, seen from the heel | Sits at the ankle and turns with the shin |
 | `bootSide` | Complete boot lying on its side | Sits at the ankle and turns with the shin and the pose's foot angle |
-| `dead` | The body on the ground, seen from the front | Shown as it is, centred |
+| `dead` | The body on the ground, seen from the front | Shown as it is, centred. A joined sheet can have him [in pieces](#the-fallen-man-in-pieces) instead |
 
 Left and right in the names mean the left and right **of the picture**. Facing down, his right arm is `upperArmLeft`. Paint only one side if you
 like. The other side borrows the limb mirrored. You can paint just the upper arm or just the forearm.
@@ -91,6 +92,11 @@ shows the box in use or `rig` if no painting is used.
 | `handStock`, `handHook`, `handPinch`, `handClamp` | Rifle stock, curled fingers, pinching and holding the helmet | `handGrip` |
 | `handReceiver`, `handClip`, `handGrab` | Steadying the rifle, lifting a clip and taking hold again | `handGrip` |
 | `handPistol`, `handOfficer`, `handSidearm` | Pistol holds | `handGrip` |
+
+A joined sheet may have hands for a single pose or two as well, as the game's rifleman does: `handSplay`, `handFinger`, `handSlim`,
+`handStar`, `handEdge`, `handTwo`, `handTube`, `handRing`, `handTrigger`, `handShell`, `handLow`, `handDrop`, `handCup`, `handFlare`,
+`handFar`, `handFlat`, `handRest`, `handWrap`, `handFrag` and `handCall`. [`templates/rifleman/`](../templates/rifleman/) has them all. Leave
+one out and the pose takes the hand it has in the table.
 
 An empty `handGrab` uses `handWide` first if you painted it. If the basic box is also blank, the mod tries
 `handFist`, then draws the pose's own hand.
@@ -197,7 +203,8 @@ a sheet can leave the outlines to the mod. Add `joined = true,` under `return {`
 
 The line is 1.5 pixels of a 100x100 frame wide and nearly black. To match soldiers who are drawn with another one, name it
 in `parts.lua`: `line = 2,` and `lineColor = "333333",`. It is the same round every piece in every pose, and round the
-fallen man.
+fallen man. `hems = 2,` gives the same line to the end of a sleeve on his hand and of a trouser leg on his boot, as the game's
+own men have it. Without it that one is thin.
 
 If armour on the torso covers the shoulders, add `shoulderPads = true,` as well. The arms then stay under it, and plates
 lie over each other with a thin line: the upper arm over the forearm, the shin over the thigh. Paint the elbow guard as
@@ -206,16 +213,48 @@ a round plate on the far end of the upper arm.
 A joined sheet needs `head`, all three torsos, the arms and legs (at least one side of each), `handFist` and both boots.
 If one is missing, he is put together the usual way.
 
+### The fallen man in pieces
+
+A joined sheet can bring the body on the ground in pieces as well. The mod then joins it like every other pose, elbows and knees bend, and
+the pose `dead` can be changed in the editor. These pieces are seen from the front. Give them boxes of their own in `parts.lua`:
+
+| Piece | Its joint |
+|---|---|
+| `deadHead` | The neck, at his chin |
+| `deadChest` | The neck. His shoulders lie 12.6 units to either side and 8 below it. Paint it down to 35 units, under the belt |
+| `deadHips` | The waist, 30 units below the neck. Belt, trousers down to the crotch, or the skirt of a coat |
+| `deadThighLeft`, `deadShinLeft`, `deadUpperArmLeft`, `deadForearmLeft`, and the same with `Right` | Like the pieces for above: two joints, the limb runs down |
+| `deadBootLeft`, `deadBootRight` | The ankle, each foot as it lies: the left one has rolled outwards, the right one is on its side |
+| `deadFist`, `deadPalm` | His closed and his open hand, like the other hands, painted for the left of the picture |
+
+`deadHead` and `deadChest` are enough. Whatever else is missing is taken from the pieces for above, and a side you leave out is the other one
+mirrored.
+
+All fallen men of the game lie in one pose: the head upright and in profile with the mouth wide open, short straight arms, one thrown down and
+out and one flat out, one leg straight and the other bent outwards. `dead` has it so. [`templates/rifleman/`](../templates/rifleman/) is a US
+rifleman in the game's look with every piece painted, the fallen man's too, on a joined sheet twice the size. Copy it for a new unit, or lay your
+own pieces over his.
+
+A body of another build names its joints in `parts.lua`: `fallen = { shoulder = { 14, 6 }, waist = 33, upper = 16, fore = 18 },`, the last two
+for the length of his arm to the elbow and on to the hand once you move it. Parts of his own (`own`) are seen on him only when their `poses` has the word `fallen`.
+
+### How a painted limb bends
+
+The box of an upper arm or a thigh can say so: `folds = 0` leaves out the creases in the crook (1 is as usual, up to 3), `point = 1.4` lets the
+elbow stand out more, and `crease = "333333 1.9"` draws the fold as one line of ink in that colour and width.
+
 ### Things he holds
 
 In some poses he holds a launcher, a mortar, a map and so on. The mod puts them into his hands where the game's own men have
 them: ready-made ones for a [joined](#joined-limbs-that-flow-into-each-other) man, simple ones in the kit's colours for any
-other. Since 0.10.0 you can change that:
+other. The ready-made mortar, bazooka and flare pistol are drawn after the game's own. For a soldier with more detail than those,
+[`examples/heldItems/`](../examples/heldItems/) has finer ones, a bazooka, a flare pistol, binoculars and more: copy the pictures beside his
+`parts.png`. Since 0.10.0 you can also bring your own:
 
 - To use your own, put a picture named after the item beside `parts.png`: `bazooka.png`, `faust.png`, `panzerfaust.png`,
   `mortar.png`, `shell.png`, `flareTube.png`, `flarePistol.png`, `paper.png`, `map.png`, `handset.png`, `binoculars.png`,
   `pistol.png`, `knife.png`, `radio.png` or `wire.png`. It is drawn with its middle in the item's place and turned with
-  the pose. Paint it at the sheet's `detail`. `panzerfaustFired.png` and `flarePistolUp.png` are for the empty tube and the
+  the pose. Paint it at the sheet's `detail`. `panzerfaustFired.png`, `bazookaFired.png` and `flarePistolUp.png` are for the empty tubes and the
   pistol pointed up.
 - In a drawing, a group with that name does the same: [Things he holds](live-soldiers.md#things-he-holds).
 - To leave the mod's own off, add `items = false,` under `return {` in `parts.lua`. Your own pictures are still drawn, and

@@ -26,7 +26,7 @@ local HANDS = { { "", "Along the arm" }, { "hidden", "Out of sight" }, { "mitten
     { "jagerRunOpen", "Running, open" }, { "jagerRunFist", "Running, fist" }, { "ball", "Round, closed" }, { "knob", "Knob" }, { "wrap", "Finger tips" } }
 local PROPS = { { "bazooka", "Bazooka" }, { "faust", "Panzerfaust, short" }, { "panzerfaust", "Panzerfaust" }, { "flareTube", "Flare" }, { "flarePistol", "Flare pistol" }, { "mortar", "Mortar" }, { "shell", "Mortar shell" },
     { "paper", "Paper" }, { "map", "Map" }, { "handset", "Radio handset" }, { "radio", "Radio" }, { "wire", "Wire" }, { "binoculars", "Binoculars" }, { "pistol", "Pistol" }, { "knife", "Knife" } }
-local LAYERS = { { "under", "Under him" }, { "body", "Over the body" }, { "mid", "Under the hands" }, { "top", "Over everything" } }
+local LAYERS = { { "under", "Under him" }, { "body", "Under the arms" }, { "mid", "Under the hands" }, { "over", "Over the hands" }, { "top", "Over everything" } }
 
 function M.use(viewer) V = viewer end
 function M.open(d) doc, drag, sel, start, cam.free = d, nil, nil, {}, false end
@@ -45,9 +45,12 @@ M.current = pose
 local function change(fn, run) return doc:setPose(s.pose, fn, run and run .. " " .. s.pose) end
 local function joined() return doc.kit.joined and true or false end
 local function shoulder(p, side)
+    local bones = p.dead and soldierRig.bones(doc.kit, p)
+    if bones and bones[side] then return bones[side].shoulder, true end
     if p[side].shoulder and not joined() then return p[side].shoulder, false end
     local at = doc.kit.shoulders[side]
     local x, y = rotate(at[1], at[2], p.body and p.body.angle or 0)
+    if joined() and p.body then x, y = x + (p.body.x or 0), y + (p.body.y or 0) end
     return { p.helmet[1] + x, p.helmet[2] + y }, true
 end
 
@@ -100,7 +103,7 @@ M.real, M.held, M.swing, M.fix = real, held, swing, fix
 -- ------------------------------------------------------------------ what can be dragged
 local function handles(p)
     local out = {}
-    if not p or not p.helmet then return out end
+    if not p or not p.helmet or p.dead and not soldierRig.isFallen(doc.kit, p) then return out end
     local function add(id, kind, x, y, o) o = o or {} o.id, o.kind, o.x, o.y = id, kind, x, y out[#out + 1] = o end
     for _, side in ipairs(SIDES) do
         local leg = p.legs and p.legs[side]
@@ -284,13 +287,14 @@ local function mirrored(p)
     local function x(at) if type(at) == "table" and type(at[1]) == "number" then at[1] = -at[1] end end
     out.left, out.right = out.right, out.left
     if out.helmet then x(out.helmet) if out.helmet[3] then out.helmet[3] = -out.helmet[3] end end
-    if out.body then out.body.angle = -(out.body.angle or 0) end
+    if out.body then out.body.angle, out.body.x = -(out.body.angle or 0), out.body.x and -out.body.x end
     for _, side in ipairs(SIDES) do
         local arm = out[side]
         if arm then
             for _, k in ipairs(ARM) do x(arm[k]) end
             if arm.handAngle then arm.handAngle = -arm.handAngle end
             if arm.wrist then arm.wrist = -arm.wrist end
+            if arm.settled then arm.settled[1], arm.settled[3] = -arm.settled[1], -arm.settled[3] end
             if arm.grip and arm.grip.map then
                 arm.grip.flip = not arm.grip.flip or nil
                 if arm.grip.restAngle then arm.grip.restAngle = -arm.grip.restAngle end
@@ -302,7 +306,7 @@ local function mirrored(p)
     if out.over then out.over = { left = out.over.right, right = out.over.left } end
     if type(out.order) == "table" then
         local order = {}
-        for name, at in pairs(out.order) do order[name == "leftArm" and "rightArm" or name == "rightArm" and "leftArm" or name == "leftForearm" and "rightForearm" or name == "rightForearm" and "leftForearm" or name] = at end
+        for name, at in pairs(out.order) do order[name == "leftArm" and "rightArm" or name == "rightArm" and "leftArm" or name == "leftForearm" and "rightForearm" or name == "rightForearm" and "leftForearm" or name == "leftHand" and "rightHand" or name == "rightHand" and "leftHand" or name] = at end
         out.order = order
     end
     if out.legs then
@@ -605,23 +609,28 @@ function M.joinedArm(p, cur, side, b, num)
 end
 
 -- What lies over what, from the top down
-local LAYER = { head = "Head", torso = "Body", legs = "Legs", leftArm = "Left arm", rightArm = "Right arm", leftForearm = "Left forearm and hand", rightForearm = "Right forearm and hand" }
+local LAYER = { head = "Head", torso = "Body", legs = "Legs", leftArm = "Left arm", rightArm = "Right arm", leftForearm = "Left forearm", rightForearm = "Right forearm", leftHand = "Left hand", rightHand = "Right hand" }
+local function thing(prop) for _, n in ipairs(PROPS) do if n[1] == prop[1] then return n[2] end end return prop[1] end
 function M.layers(p, cur)
     local at, own = soldierRig.layers(doc.kit, cur) or {}, type(cur.order) == "table" and cur.order or {}
     local list = {}
     for name, v in pairs(at) do list[#list + 1] = { name, v } end
-    for _, side in ipairs(SIDES) do if cur[side] and not at[side .. "Forearm"] then list[#list + 1] = { side .. "Forearm", at[side .. "Arm"] + 0.01, with = true } end end
+    for _, side in ipairs(SIDES) do
+        if cur[side] and not at[side .. "Forearm"] then list[#list + 1] = { side .. "Forearm", at[side .. "Arm"] + 0.01, with = true } end
+        if cur[side] and not at[side .. "Hand"] then list[#list + 1] = { side .. "Hand", (at[side .. "Forearm"] or at[side .. "Arm"]) + 0.02, with = true } end
+    end
+    for i, prop in ipairs(cur.props or {}) do list[#list + 1] = { "prop " .. i, soldierRig.levelOf(prop), prop = i } end
     table.sort(list, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
     p:head("What lies over what")
     local picked, extra
     for i, l in ipairs(list) do
         local gone = type(cur.hidden) == "table" and cur.hidden[l[1]]
-        if l[1] == s.layer then picked, extra = i, not LAYER[l[1]] end
-        p:item("layer " .. l[1], LAYER[l[1]] or l[1], l[1] == s.layer, function() s.layer = l[1] end, { right = gone and "left off" or own[l[1]] and "set here" or l.with and "with the arm" or nil, dim = gone or l.with })
+        if l[1] == s.layer then picked, extra = i, not LAYER[l[1]] and not l.prop end
+        p:item("layer " .. l[1], l.prop and thing(cur.props[l.prop]) or LAYER[l[1]] or l[1], l[1] == s.layer, function() s.layer = l[1] end, { right = gone and "left off" or own[l[1]] and "set here" or l.with and "with the arm" or nil, dim = gone or l.with })
     end
     if not picked then p:text("The topmost is first. Pick one to move it in this pose.") return end
-    local name = s.layer
-    local function put(v) change(function(q) q.order = type(q.order) == "table" and q.order or {} q.order[name] = v if not next(q.order) then q.order = nil end end) end
+    local name, held = s.layer, list[picked].prop
+    local function put(v) change(function(q) if held then q.props[held].layer = v return end q.order = type(q.order) == "table" and q.order or {} q.order[name] = v if not next(q.order) then q.order = nil end end) end
     local function beyond(way) -- between the next one that way and the one after it
         local i = picked + way
         while list[i] and list[i].with do i = i + way end
@@ -632,7 +641,7 @@ function M.layers(p, cur)
         return U.round(b and (a[2] + b[2]) / 2 or a[2] - way * 5)
     end
     local up, down = beyond(-1), beyond(1)
-    local row = { { "higher", "Higher", function() put(up) end, off = not up }, { "lower", "Lower", function() put(down) end, off = not down }, { "usual", "As usual", function() put(nil) end, off = own[name] == nil } }
+    local row = { { "higher", "Higher", function() put(up) end, off = not up }, { "lower", "Lower", function() put(down) end, off = not down }, { "usual", "As usual", function() put(nil) end, off = held ~= nil or own[name] == nil, tip = held and "What he holds has the usual places under Lies" or nil } }
     if extra then
         local gone = type(cur.hidden) == "table" and cur.hidden[name]
         row[4] = { "off", gone and "Put it on" or "Leave it off", function() change(function(q) q.hidden = type(q.hidden) == "table" and q.hidden or {} q.hidden[name] = not gone or nil if not next(q.hidden) then q.hidden = nil end end) end, tip = "In this pose" }
@@ -656,7 +665,8 @@ function M.inspector(p, plugin)
         return
     end
     if doc.engine then p:text("Every soldier who has this pose gets the change. It goes to script_poseEdits.lua.") end
-    if whole.dead then p:text("The body on the ground is drawn whole. Its piece on the parts sheet is what changes it.") return end
+    local fallen = soldierRig.isFallen(doc.kit, whole)
+    if whole.dead and not fallen then p:text("This soldier's body on the ground is one picture. With pieces of its own, a head and a chest from the front, it is put together here like every other pose.") return end
 
     if custom then p:field("name", "Name", s.pose, function(v) local why = M.rename(s.pose, v) if why then qm.say(why) end end) end
     if own then
@@ -691,13 +701,16 @@ function M.inspector(p, plugin)
     p:head("Head and body")
     num({ "helmet", 1 }, "Head x") num({ "helmet", 2 }, "Head y")
     num({ "body", "angle" }, "Body turned", 1, { unit = "°" })
+    if joined() then
+        num({ "body", "x" }, "Body x", nil, { auto = 0, tip = "How far his body lies from its place under his head" }) num({ "body", "y" }, "Body y", nil, { auto = 0, tip = "How far his body lies from its place under his head" })
+    end
     num({ "helmet", 3 }, "Head turned", 1, { unit = "°", auto = cur.body and cur.body.angle or 0, tip = "With the body, until it is set" })
-    p:choice("torso", "Back", cur.legs and "lying" or cur.gear and "hunched" or "upright", { { "upright", "Upright" }, { "hunched", "Hunched over" }, { "lying", "Lying flat, with legs" } }, function(v)
+    if fallen then num({ "waist" }, "Hips turned", 1, { unit = "°" }) else p:choice("torso", "Back", cur.legs and "lying" or cur.gear and "hunched" or "upright", { { "upright", "Upright" }, { "hunched", "Hunched over" }, { "lying", "Lying flat, with legs" } }, function(v)
         change(function(q, all)
             modularSoldiers.sets.dress(q, v, doc.look.base)
             if not flipped then all.torso = v end
         end)
-    end)
+    end) end
     p:number("scale", "Size", (whole.scale or 1) * 100, function(v) change(function(_, q) q.scale = v ~= 100 and v / 100 or nil end, "number scale") end, { step = 1, unit = "%", low = 20, high = 300 })
 
     for _, side in ipairs(SIDES) do
@@ -755,7 +768,7 @@ function M.inspector(p, plugin)
                 for _, k in ipairs(LEG) do for axis = 1, 2 do num({ "legs", side, k, axis }, JOINT[k] .. (axis == 1 and " x" or " y")) end end
                 num({ "legs", side, "footAngle" }, "Foot turned", 5, { unit = "°", auto = 58 })
                 local toe = leg.toe or (side == "left" and -1 or "down")
-                p:choice(side .. "toe", "Foot lies", tostring(toe), { { "-1", "On one side" }, { "1", "On the other" }, { "down", "Toe down" } }, function(v) change(function(q) q.legs[side].toe = tonumber(v) or v end) end)
+                p:choice(side .. "toe", "Foot lies", tostring(toe), fallen and { { "-1", "To the left" }, { "1", "To the right" } } or { { "-1", "On one side" }, { "1", "On the other" }, { "down", "Toe down" } }, function(v) change(function(q) q.legs[side].toe = tonumber(v) or v end) end)
             end
         end
     end
@@ -778,7 +791,9 @@ function M.inspector(p, plugin)
         end)
         num({ "props", i, 2 }, "Thing x") num({ "props", i, 3 }, "Thing y") num({ "props", i, 4 }, "Turned", 5, { unit = "°" })
         if bones then num({ "props", i, "scale" }, "Size", 0.05, { auto = 1 }) end
-        p:choice(id .. "layer", "Lies", prop.layer or "mid", LAYERS, function(v) change(function(q) q.props[i].layer = v end) end)
+        local places = LAYERS
+        if type(prop.layer) == "number" then places = { { prop.layer, "Where it was put, below" }, unpack(LAYERS) } end
+        p:choice(id .. "layer", "Lies", prop.layer or "mid", places, function(v) change(function(q) q.props[i].layer = tonumber(v) or v end) end, "Between others: What lies over what")
         p:buttons({ { id .. "off", "Take it away", function() change(function(q) table.remove(q.props, i) if #q.props == 0 then q.props = nil end end) end } })
     end
     p:choice("addprop", "Add", "", (function() local l = { { "", "Something to hold" } } for _, n in ipairs(PROPS) do l[#l + 1] = n end return l end)(), function(v)

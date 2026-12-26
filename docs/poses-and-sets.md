@@ -50,13 +50,13 @@ are those of the picture.
 | Key | What it is |
 |---|---|
 | `helmet = { x, y, angle }` | Where his head is, and how it is turned |
-| `body = { angle = 20 }` | How his body is turned |
+| `body = { angle = 20 }` | How his body is turned. `x` and `y` move it |
 | `torso` | His back: `"upright"`, `"hunched"` or `"lying"` (with legs) |
 | `left`, `right` | An arm: `shoulder`, `elbow` and `hand` are points, `handAngle` turns the hand |
 | `grip = { map = "palm" }` in an arm | The shape of the hand: `palm`, `spread`, `point`, `fistWide`, `fistSide`, `grip`, `pistolGrip`, `pinch` and so on. The editor lists them all |
 | `over = { left = true }` | That arm lies over his body |
 | `front = "left"` | That arm lies over his head too |
-| `props` | Things he holds: `{ { "map", x, y, angle, layer = "top", hand = "left", scale = 1.2 } }`. With `hand` the point is counted in that hand, y along its fingers and x to its thumb, and the thing goes where the hand goes |
+| `props` | Things he holds: `{ { "map", x, y, angle, layer = "top", hand = "left", scale = 1.2 } }`. `layer` is `"under"` him, `"body"` (under his arms), `"mid"` (under his hands), `"over"` his hands or on `"top"` of everything, or a number as in `order` below. With `hand` the point is counted in that hand, y along its fingers and x to its thumb, and the thing goes where the hand goes |
 | `gun = { x, y, angle }` | Moves his weapon from where the game draws it |
 | `gun = { hide = true }` | Leaves the weapon out |
 
@@ -67,9 +67,12 @@ A [joined](painting-units.md#joined-limbs-that-flow-into-each-other) or [drawn](
 | Key | What it is |
 |---|---|
 | `exact = true` in an arm | The elbow is where the pose says. Otherwise the mod finds a natural place for it |
-| `wrist = 20` in an arm | How far the hand is bent against the forearm, in degrees |
-| `order = { leftArm = 35 }` | What lies over what: legs 10, arms 20, body 30, head 40. The names are `legs`, `torso`, `head`, `leftArm`, `leftForearm`, the same on the right, and those of his own parts. A forearm without a number lies with its arm |
+| `wrist = 20` in an arm | How far the hand is bent against the forearm, in degrees. The end of the sleeve turns half of the way with it. Past 25 or so it looks broken: move the elbow instead |
+| `cuff = 8` in an arm | How many units before the hand the sleeve ends. Without it 6.5 |
+| `wide = { 1, 0.8, 1.1 }` in an arm or a leg | How wide a joined limb is in this pose against how it is painted: at the shoulder, the elbow and the cuff, or at the hip, the knee and the hem. Between 0.6 and 1.6 |
+| `order = { leftArm = 35 }` | What lies over what: legs 10, arms 20, body 30, head 40. The names are `legs`, `torso`, `head`, `leftArm`, `leftForearm`, `leftHand`, the same on the right, and those of his own parts. A forearm or a hand without a number lies with its arm. `{ rightHand = 15.5 }` puts that hand under a mortar that lies at `"mid"`, 16, with the sleeve still over it |
 | `hidden = { satchel = true }` | Leaves out one of his own parts in this pose |
+| `waist = 10` in `dead` | How far his hips are turned against his chest, in degrees. The pose `dead` has head, arms and legs like the others for a man whose sheet has the fallen man [in pieces](painting-units.md#the-fallen-man-in-pieces) |
 
 ## Sets
 

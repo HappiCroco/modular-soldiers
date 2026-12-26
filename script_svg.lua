@@ -24,7 +24,7 @@ local sin, cos, tan, pi, exp = math.sin, math.cos, math.tan, math.pi, math.exp
 -- Live values
 -- ---------------------------------------------------------
 -- What sums in braces may use. The rig sets them before it draws a piece (script_live.lua).
-V.REST = { bend = 0, short = 0, turn = 0, side = 1, lying = 0, head = 0, raised = 35, out = 30 }
+V.REST = { bend = 0, short = 0, cut = 0, turn = 0, side = 1, lying = 0, fallen = 0, head = 0, raised = 35, out = 30 }
 local env = { min = min, max = max, abs = abs, floor = floor, sqrt = sqrt, pi = pi,
     sin = function(d) return sin(math.rad(d)) end, cos = function(d) return cos(math.rad(d)) end,
     clamp = function(v, a, b) return max(a or 0, min(b or 1, v)) end,

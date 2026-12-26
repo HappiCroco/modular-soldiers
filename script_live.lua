@@ -27,13 +27,15 @@ function L.piece(drawn, box, detail)
         angle = box.angle, mirrored = box.mirrored, state = box.state, completeCrouch = box.completeCrouch == true,
         -- on the group of a limb's upper half: how strong the folds in its crook are, and how pointed its elbow or knee (1: as usual)
         folds = tonumber(drawn.at and drawn.at["data-folds"]), point = tonumber(drawn.at and drawn.at["data-point"]),
-        squeeze = tonumber(drawn.at and drawn.at["data-squeeze"]) }
+        squeeze = tonumber(drawn.at and drawn.at["data-squeeze"]),
+        -- "333333" or "333333 1.8": the fold in its crook is one line in that colour and width, as men drawn in ink have it
+        crease = drawn.at and drawn.at["data-crease"] }
     if #p.live == 0 then return nil end
     return setmetatable(p, { __index = function(t, k)
         if k ~= "image" and k ~= "edges" and k ~= "pivot" then return nil end
         local pixels = L.pixels(t, detail)
         t.image = lg.newImage(pixels, { dpiscale = detail })
-        t.edges = box[7] and soldierLive.edgesOf(pixels, box, detail) or false
+        t.edges = (box[7] or t.name and t.name:find("^hand")) and soldierLive.edgesOf(pixels, box, detail) or false
         t.pivot = { pixels:getPixel(max(0, min(pixels:getWidth() - 1, floor(box[5] * detail))), max(0, min(pixels:getHeight() - 1, floor(box[6] * detail)))) }
         return rawget(t, k)
     end })
@@ -258,6 +260,7 @@ local function pressed(points, upper, way, wide)
     return out
 end
 
+L.HEM = 4 -- units: so much of a sleeve goes along with the hand
 L.BLEND = 7 -- units on both sides of the joint in which two halves take the same width
 
 -- Two halves on one line that turns at a joint. o:
@@ -267,6 +270,7 @@ L.BLEND = 7 -- units on both sides of the joint in which two halves take the sam
 --   cap                 it begins in a round, for a shoulder or a hip
 --   soft                over how many units one half goes over into the other
 --   straight            it has no joint: no elbow, no folds
+--   hem                 how far the hand is turned against the forearm, in radians: the end of the sleeve goes half of the way with it
 local function build(o, m, q, k, v)
     local J = o.joint
     local ux, uy, wx, wy = J[1] - o.from[1], J[2] - o.from[2], o.to[1] - J[1], o.to[2] - J[2]
@@ -306,7 +310,9 @@ local function build(o, m, q, k, v)
     local sharp = smooth(turn, 1.9, 2.8)
     -- from the straight limb (t across, l along) to the pose. The outside goes round the joint like cloth over an elbow, a
     -- little pointed; on the inside both halves run on until they meet, and what is too much gathers in the crook.
-    local function place(t, l)
+    local hem = (o.hem or 0) / 2
+    local hemX, hemY = wx * math.cos(hem) - wy * math.sin(hem), wx * math.sin(hem) + wy * math.cos(hem) -- where the sleeve's end faces
+    local function straight(t, l)
         local dx, dy = ux, uy
         if l > 0 then dx, dy = wx, wy end
         if turn < 0.01 then return J[1] + dx * l + dy * t, J[2] + dy * l - dx * t end
@@ -337,6 +343,14 @@ local function build(o, m, q, k, v)
         if m_ >= 1 then return rx, ry elseif m_ <= 0 then return fx, fy end
         return fx + (rx - fx) * m_, fy + (ry - fy) * m_
     end
+    local function place(t, l)
+        local x, y = straight(t, l)
+        if hem == 0 or l <= lb - L.HEM then return x, y end
+        local a = hem * smooth(l, lb - L.HEM, lb + 1)
+        local c, s = math.cos(a), math.sin(a)
+        x, y = x - o.to[1], y - o.to[2]
+        return o.to[1] + c * x - s * y, o.to[2] + s * x + c * y
+    end
     local function toPixel(x, y) return m[1] * x + m[3] * y + m[5], m[2] * x + m[4] * y + m[6] end
 
     -- the outline: down one side, round the end, up the other
@@ -350,7 +364,7 @@ local function build(o, m, q, k, v)
     local l = o.first
     while l < o.last do
         rows[#rows + 1] = { l, 1 }
-        l = l + ((abs(l) < bow + 1 or l > o.last - 2 or l < o.first + 2) and 0.35 or 0.9)
+        l = l + ((abs(l) < bow + 1 or l > o.last - 2 or hem ~= 0 and l > lb - L.HEM - 1 or l < o.first + 2) and 0.35 or 0.9)
     end
     rows[#rows + 1] = { o.last, 1 }
     local function point(side, row)
@@ -398,7 +412,7 @@ local function build(o, m, q, k, v)
         if d <= -soft then return 0 end
         local c = smooth(d, -soft, soft)
         if turn < 1 then return c end
-        return c * (1 - smooth(abs(x * wy - y * wx), radius * 1.3 + 1, radius * 1.3 + 2)) * (1 - smooth(x * wx + y * wy, o.last - 0.2, o.last + 0.2))
+        return c * (1 - smooth(abs(x * wy - y * wx), radius * 1.3 + 1, radius * 1.3 + 2)) * (1 - smooth(lb + (x - wx * lb) * hemX + (y - wy * lb) * hemY, o.last - 0.2, o.last + 0.2))
     end
     local function share(box, near) -- near: a plate that is shorter than it was drawn, whose near half would stick out past its end
         local b = { max(0, floor(box[1] - x0 - more)), max(0, floor(box[2] - y0 - more)), min(C.w, ceil(box[3] - x0 + more)), min(C.h, ceil(box[4] - y0 + more)) }
@@ -415,8 +429,9 @@ local function build(o, m, q, k, v)
     end
 
     local shared = {}
-    local function draw(half, body, isFar, clip)
+    local function draw(C, half, body, isFar, clip)
         v.turn = math.deg(isFar and math.atan2(wy, wx) or start) - 90
+        v.cut = half.cut or 0
         V.live(v)
         V.draw(C, half.p.live, { q, 0, 0, q, 0, 0 }, {
             clip = clip, swap = { [body.d] = outline }, last = shared, flat = flat(half.p),
@@ -440,8 +455,21 @@ local function build(o, m, q, k, v)
             end,
         })
     end
-    draw(o.near, bodyU, false, o.straight and share(boxU, true) or nil)
-    draw(o.far, bodyL, true, share(boxL))
+    draw(C, o.near, bodyU, false, o.straight and share(boxU, true) or nil)
+    -- the far half by itself first and then over the near one: shape by shape, what lies lowest on it would show where they go over into each other
+    local part, whole, D = share(boxL), {}, V.canvas(C.x, C.y, C.w, C.h, 1)
+    for i, c in pairs(part.v) do whole[i] = c > 0 and 1 or 0 end
+    draw(D, o.far, bodyL, true, { part[1], part[2], part[3], part[4], v = whole })
+    for py = part[2], part[4] - 1 do
+        local from = (py - part[2]) * (part[3] - part[1]) - part[1]
+        for px = part[1], part[3] - 1 do
+            local c, i = part.v[from + px], py * C.w + px
+            if c > 0 and D.a[i] > 0 then
+                local under = 1 - D.a[i] * c
+                C.r[i], C.g[i], C.b[i], C.a[i] = D.r[i] * c + C.r[i] * under, D.g[i] * c + C.g[i] * under, D.b[i] * c + C.b[i] * under, D.a[i] * c + C.a[i] * under
+            end
+        end
+    end
 
     -- the crook: the line where the halves press on each other, and two folds that run out of it
     local strong = bent * soldierRig.JOINT_FOLD * (o.near.p.folds or 1)
@@ -473,7 +501,18 @@ local function build(o, m, q, k, v)
         V.draw(C, shape, m, { swap = { limb = outline }, last = shared })
     end
 
-    return { C = C, x0 = x0, y0 = y0, J = J, u = { ux, uy }, w = { wx, wy }, la = la, lb = lb, radius = radius, turn = turn,
+    -- the same as a line of ink: from the crook across the elbow, bowed towards the shoulder, longer the more it is bent
+    local ink, thick = (o.near.p.crease or ""):match("^#?(%x%x%x%x%x%x)%s*([%d.]*)")
+    if ink and bent > 0.02 and not L.flat then
+        local out = min(radius / max(0.2, math.cos(turn / 2)), radius * 1.5)
+        local function at(into, over) return ("%.2f %.2f"):format(J[1] + crookX * into + acrossX * over, J[2] + crookY * into + acrossY * over) end
+        local shift, deep = -0.45 * radius * sharp, radius * (0.7 - 1.05 * bent)
+        thick = tonumber(thick) or soldierRig.LINE
+        V.draw(C, V.piece(('<defs><clipPath id="limb"><path d="limb"/></clipPath></defs><g clip-path="url(#limb)"><path d="M%sQ%s %s" fill="none" stroke="#%s" stroke-width="%.2f" stroke-linecap="round"/></g>'):format(
+            at(out + 1, shift), at((out + deep) * 0.5, shift * 0.6 - 0.12 * radius), at(deep, -0.42 * radius * bent), ink, thick)), m, { swap = { limb = outline }, last = shared })
+    end
+
+    return { C = C, x0 = x0, y0 = y0, J = J, u = { ux, uy }, w = { wx, wy }, hem = { hemX, hemY }, la = la, lb = lb, radius = radius, turn = turn,
         root = (wide(1, o.first) + wide(-1, o.first)) / 2, toUnit = toUnit, farShare = farShare, images = {}, outline = outline, k = k }
 end
 
@@ -498,7 +537,7 @@ end
 
 local function halfKey(h)
     local plain = flat(h.p)
-    return idOf(h.p.live) .. (h.mirror and "m" or "") .. (h.p.folds or "") .. "," .. (h.p.point or "") .. "," .. (h.p.squeeze or "") .. (plain and table.concat(plain, " ") or "")
+    return idOf(h.p.live) .. (h.mirror and "m" or "") .. (h.p.folds or "") .. "," .. (h.p.point or "") .. "," .. (h.p.squeeze or "") .. (h.p.crease or "") .. (plain and table.concat(plain, " ") or "")
 end
 -- Draws a limb, or a part of it. only = "end": the rim of its cuff, "lower": the far half. grown: with the seam where a sleeve is sewn on, and what
 -- is inside of it left to the torso; "over": the forearm shows there too.
@@ -508,7 +547,7 @@ local function limb(o, key, more)
     local ix, iy = settle(m)
     local v = values(more)
     local J, A, B = o.joint, o.from, o.to
-    key = ("%s %s %s %.2f %.2f %.2f %.2f %.2f %.2f %s"):format(key, halfKey(o.near), halfKey(o.far), A[1], A[2], J[1], J[2], B[1], B[2], matKey(m)) .. k
+    key = ("%s %s %s %.2f %.2f %.2f %.2f %.2f %.2f %.2f %s"):format(key, halfKey(o.near), halfKey(o.far), A[1], A[2], J[1], J[2], B[1], B[2], o.hem or 0, matKey(m)) .. k
         .. valuesKey(o.near.p.live, v) .. valuesKey(o.far.p.live, v)
     local it = keep(key, function() return build(o, m, q, k, v) end)
     local out = o.outward or it.u
@@ -517,15 +556,15 @@ local function limb(o, key, more)
         if what == "whole" then it.images.whole = picture(it.C)
         elseif what == "lower" then it.images.lower = masked(it, { 0, 0, it.C.w, it.C.h }, it.farShare)
         elseif what == "end" then
-            local w, far = it.w, it.lb - 0.6
-            local bx, by = J[1] + w[1] * far, J[2] + w[2] * far
+            local w = it.hem
+            local bx, by = B[1] - w[1] * 0.6, B[2] - w[2] * 0.6
             local px, py = m[1] * bx + m[3] * by + m[5] - it.x0, m[2] * bx + m[4] * by + m[6] - it.y0
             local r = 14 * q
             it.images["end"] = masked(it, { max(0, floor(px - r)), max(0, floor(py - r)), min(it.C.w, ceil(px + r)), min(it.C.h, ceil(py + r)) }, function(x, y)
                 return smooth((x - bx) * w[1] + (y - by) * w[2], -0.25, 0.25) * it.farShare(x, y)
             end)
         else
-            local u, r, seam = it.u, it.root, soldierRig.JOINT_SEAM
+            local u, r, seam = it.u, it.root, soldierRig.JOINT_SEAM * min(1, o.near.p.folds or 1)
             it.images[what] = masked(it, { 0, 0, it.C.w, it.C.h }, function(x, y)
                 local sx, sy = x - A[1], y - A[2]
                 local e = sx * out[1] + sy * out[2]
@@ -558,7 +597,7 @@ function L.limb(o)
         local c = max(p.squeeze or soldierRig.LIMB_SQUEEZE, min(1.15, length / P))
         local y0 = P - length / c
         local base = far and length or 0 -- where row P lies on the line
-        return { p = p, mirror = mirror, P = P,
+        return { p = p, mirror = mirror, P = P, cut = max(0, y0),
             toLine = function(y)
                 if y > P then return base + (y - P) * (far and 1 or 0.45) end
                 if y >= y0 then return base + (y - P) * c end
@@ -578,7 +617,7 @@ function L.limb(o)
     local far = halfOf(o.lower, o.lowerMirror, lb, o.lowerWidth, true)
     local u1, u2, w1, w2 = J[1] - A[1], J[2] - A[2], B[1] - J[1], B[2] - J[2]
     local turn = math.deg(math.acos(max(-1, min(1, (u1 * w1 + u2 * w2) / la / lb))))
-    limb({ from = A, joint = J, to = B, near = near, far = far, first = -la, last = lb + bodyOf(o.lower).y1 - far.P, cap = true, grown = o.grown, only = o.only, outward = o.outward },
+    limb({ from = A, joint = J, to = B, near = near, far = far, first = -la, last = lb + bodyOf(o.lower).y1 - far.P, cap = true, grown = o.grown, only = o.only, outward = o.outward, hem = o.hem },
         ("%.2f %.2f %.2f %.2f"):format(o.upperWidth[1], o.upperWidth[2], o.lowerWidth[1], o.lowerWidth[2]),
         { bend = turn, short = 1 - min(1, la / near.P), side = o.side == "right" and -1 or 1 })
 end

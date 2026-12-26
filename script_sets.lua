@@ -113,7 +113,7 @@ function Look:pose(name)
     elseif pose then
         -- the engine draws some states with one pose (fire is aim): his own goes for both
         for other in pairs(self.own) do
-            if not self.own[other].from and self.base(other) == pose then pose = self:pose(other) break end
+            if not self.own[other].from and (self.base(other) == pose or pose.follows == other) then pose = self:pose(other) break end
         end
     end
     self.made[name] = pose or false
