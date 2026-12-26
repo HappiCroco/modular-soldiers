@@ -23,7 +23,7 @@ or officers) from touching soldiers wearing a unit, so your men stay yours.
 
 ## In place of some of the game's soldiers
 
-With QuarterMaster 3.3.0 or later no code of your own is needed: `share` gives the percent of a unit's soldiers
+With QuarterMaster 4.0.0 or later no code of your own is needed: `share` gives the percent of a unit's soldiers
 that arrive as yours, in every mode.
 
 ```lua

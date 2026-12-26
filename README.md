@@ -68,7 +68,7 @@ files, right-click a soldier to edit its pose.
 
 ## The soldier editor in QM Engine
 
-QM Engine comes with QuarterMaster 3.3.0 or later. Open your mod there and turn on "Soldier editor" under Mod >
+QM Engine comes with QuarterMaster 4.0.0 or later. Open your mod there and turn on "Soldier editor" under Mod >
 Plugins. It draws soldiers and paints parts sheets with every pose changing as you work, moves joints, hands and what he
 holds, puts frames in order for reloading, throwing and walking, and starts new soldiers.
 [Poses, frames and sets](docs/poses-and-sets.md#in-qm-engine) goes through its views. Sheets and drawings
