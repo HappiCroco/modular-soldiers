@@ -2,7 +2,8 @@
 -- package.preload before main.lua runs), then requires the way the mods' main.lua appends do, and
 -- checks that every copy hands out the same working engine.
 --   lovec tests/engineTest <case>
--- cases: see CASES (one run per case); "edges" checks that no frame cuts a soldier off; the last six
+-- cases: see CASES (one run per case); "edges" checks that no frame cuts a soldier off, "drawn" that a
+-- drawing arrives pixel by pixel; the last six
 -- use the real unit mods in ../../workspace (their carried copies and their looks)
 -- Run tools/bundle.py first: the unit copies are engine/msEngine.lua.
 function love.errorhandler(msg)
@@ -10,7 +11,7 @@ function love.errorhandler(msg)
     os.exit(1)
 end
 local REPO = (love.filesystem.getSource():gsub("[/\\]+$", "")) .. "/../../"
-local CASES = { "painted", "edges", "sets", "home", "homeAndSame", "homeAndNewer", "unitFirstNewer", "unitOnly", "twoUnits", "stossAlone",
+local CASES = { "painted", "edges", "drawn", "sets", "home", "homeAndSame", "homeAndNewer", "unitFirstNewer", "unitOnly", "twoUnits", "stossAlone",
     "stossWithHome", "sturmAlone", "italiansAlone", "allUnits", "allWithHome" }
 
 local function read(path)
@@ -71,6 +72,7 @@ local SETUP = {
     allWithHome = { function() home(); allUnits() end, "msEngine/stossTrupp", "modularSoldiers", "stoss",
         { "sturm", "ita" } },
     home = { function() home() end, "msEngine/modularSoldiers", "modularSoldiers" },
+    drawn = { function() home() end, "msEngine/modularSoldiers", "modularSoldiers" },
     sets = { function() home() end, "msEngine/modularSoldiers", "modularSoldiers" },
     edges = { function() home() end, "msEngine/modularSoldiers", "modularSoldiers" },
     homeAndSame = { function() home(); unit("stossTrupp") end, "msEngine/modularSoldiers", "modularSoldiers" },
@@ -236,6 +238,70 @@ local function checkSets()
     assert(bare.name == "Hans" and modularSoldiers.frame(bare), "a soldier of his own")
 end
 
+-- A drawn piece arrives as it was worked out, also when it is an odd number of pixels wide or high.
+local function checkDrawn()
+    for wide = 8, 9 do for high = 8, 9 do
+        local text = {}
+        for i = 0, wide - 1 do text[#text + 1] = ('<rect x="%g" y="0" width="0.5" height="%g" fill="#%s"/>'):format(i / 2, high / 2, i % 2 == 0 and "ff0000" or "0000ff") end
+        local canvas = love.graphics.newCanvas(20, 20, { msaa = 8, dpiscale = 2 })
+        love.graphics.setCanvas(canvas)
+        love.graphics.origin()
+        love.graphics.translate(5, 5)
+        soldierLive.draw({ live = soldierSvg.piece(table.concat(text)) })
+        love.graphics.setCanvas()
+        local pixels = canvas:newImageData()
+        for y = 0, high - 1 do for x = 0, wide - 1 do
+            local r, _, b, a = pixels:getPixel(10 + x, 10 + y)
+            assert(a > 0.95 and (x % 2 == 0 and r - b or b - r) > 0.9, ("%d x %d pixels: torn at %d, %d"):format(wide, high, x, y))
+        end end
+    end end
+end
+
+-- What hangs on an arm knows how far that is raised and which way it points, however his body is turned.
+local function checkLimbSeen()
+    local kit = modularSoldiers.newUnit({ name = "seen", base = "axis" })
+    modLibrary = { readModFile = function(_, rel) 
+        local path = REPO .. "templates/live/" .. rel:match("[^/]+$")
+        local there = io.open(path, "rb")
+        if not there then return nil end
+        there:close()
+        return love.filesystem.newFileData(read(path), rel)
+    end }
+    assert(modularSoldiers.paint("seen", "test", "templates/live") > 0)
+    local got = {}
+    local draw = soldierLive.draw
+    soldierLive.draw = function(p, ...) if p.name == "pad" then got[#got + 1] = { soldierLive.man.raised, soldierLive.man.out } end return draw(p, ...) end
+    local long = kit.images.upperArmLeft.by - kit.images.upperArmLeft.ay
+    for _, side in ipairs({ "left", "right" }) do
+        kit.extras = { { name = "pad", on = side .. "Arm", order = 32, piece = { name = "pad", ax = 0, ay = 0, live = soldierSvg.piece('<rect width="4" height="4"/>') } } }
+        for _, turned in ipairs({ 0, -40, 75 }) do for _, way in ipairs({ 0, 90, 200 }) do
+            local s = kit.shoulders[side]
+            local a, w = math.rad(turned), math.rad(way) * (side == "left" and 1 or -1)
+            local function at(x, y) return { x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a) } end
+            local e = at(s[1] - math.sin(w) * long / 2, s[2] + math.cos(w) * long / 2) -- half its length: raised by 30
+            local other = side == "left" and "right" or "left"
+            soldierRig.bake(kit, { helmet = { 0, 0, 0 }, body = { angle = turned }, [side] = { elbow = e, hand = { e[1], e[2] + 20 }, exact = true, grip = {} }, [other] = { elbow = { 0, 10 }, hand = { 0, 30 }, exact = true, grip = {} } })
+            local v = got[#got]
+            assert(v and math.abs(v[1] - 30) < 0.5 and math.abs((v[2] - way + 180) % 360 - 180) < 0.5, ("%s arm, body %d, way %d: %s, %s"):format(side, turned, way, tostring(v and v[1]), tostring(v and v[2])))
+        end end
+    end
+    soldierLive.draw = draw
+    assert(not soldierLive.man.raised, "and nothing else is told so")
+end
+
+-- A part's own numbers: its sums use them, its box grows with them, and the next piece knows nothing of them.
+local function checkNumbers()
+    local V = soldierSvg
+    local own, names = V.numbers("skirt:30 min:4 size:-1.5")
+    assert(own.skirt == 30 and own.size == -1.5 and own.min == nil and table.concat(names, " ") == "skirt size", "read, and min stays the engine's")
+    local tree = V.piece('<path d="M0 0H1V1Z" data-d="M0 0H{max(skirt, 2)}V1Z"/>')
+    V.live(nil, own)
+    local _, _, wide = V.bounds(tree)
+    assert(wide > 30 and wide < 32, "its box is as wide as it is drawn: " .. wide)
+    V.live()
+    assert(select(2, V.fill("{skirt}")) and not select(2, V.fill("{min(1, 2)}")), "and it is gone afterwards")
+end
+
 local function run(case)
     local s = assert(SETUP[case], "unknown case " .. case)
     s[1]()
@@ -248,6 +314,7 @@ local function run(case)
     if case == "painted" then checkSheets() end
     if case == "edges" then checkEdges() end
     if case == "sets" then return checkSets(), print("PASS sets") end
+    if case == "drawn" then return checkDrawn(), checkLimbSeen(), checkNumbers(), print("PASS drawn") end
     local variants = { s[4] }
     for _, v in ipairs(s[5] or {}) do variants[#variants + 1] = v end
     for _, v in ipairs(variants) do

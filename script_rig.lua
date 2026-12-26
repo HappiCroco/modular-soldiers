@@ -2383,6 +2383,17 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
     local h, order, pads = pose.helmet, layersOf(kit, pose, arms), kit.joined == "pads"
     if soldierLive then soldierLive.man = { lying = pose.legs and 1 or 0, head = (h[3] or bodyAngle) - bodyAngle } end
     for side, arm in pairs(arms) do arm.outward = { rotate(side == "left" and -1 or 1, 0, bodyAngle) } end
+    -- What a part of his own that hangs on a limb is told of it, so that it can be drawn as the hollow thing it is (a shoulder
+    -- plate): how far the limb is raised, 0 hanging down and 90 level, by how much of its length one sees from above; and how far
+    -- it points to his outside, 0 straight ahead, 90 sideways, 180 back.
+    local function limbSeen(side, half, from, to)
+        local name = side and ({ Arm = "upperArm", Forearm = "forearm", Thigh = "thigh", Shin = "shin" })[half]
+        local p = name and sidePiece(kit, name, side)
+        if not (p and p.by) then return end
+        local dx, dy = rotate(to[1] - from[1], to[2] - from[2], -bodyAngle)
+        soldierLive.man.raised = math.deg(math.asin(math.min(1, math.sqrt(dx * dx + dy * dy) / math.max(1, p.by - p.ay))))
+        soldierLive.man.out = math.deg(math.atan2(side == "left" and -dx or dx, dy))
+    end
     local function place(p, on)
         lg.push()
         lg.translate(h[1], h[2])
@@ -2448,7 +2459,9 @@ local function drawJoined(kit, pose, arms, bodyAngle, props)
                 add(at, extra.line and extra.name or nil, function()
                     if not from then return place(extra.piece, extra.on) end
                     local at = half == "Hand" and to or from
+                    limbSeen(side, half, from, to)
                     drawPiece(extra.piece, at[1], at[2], math.atan2(to[2] - from[2], to[1] - from[1]) - math.pi / 2, 1, 1)
+                    soldierLive.man.raised, soldierLive.man.out = nil, nil
                 end)
             end
         end

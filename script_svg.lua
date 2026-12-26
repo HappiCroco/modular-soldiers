@@ -24,15 +24,30 @@ local sin, cos, tan, pi, exp = math.sin, math.cos, math.tan, math.pi, math.exp
 -- Live values
 -- ---------------------------------------------------------
 -- What sums in braces may use. The rig sets them before it draws a piece (script_live.lua).
-V.REST = { bend = 0, short = 0, turn = 0, side = 1, lying = 0, head = 0 }
+V.REST = { bend = 0, short = 0, turn = 0, side = 1, lying = 0, head = 0, raised = 35, out = 30 }
 local env = { min = min, max = max, abs = abs, floor = floor, sqrt = sqrt, pi = pi,
     sin = function(d) return sin(math.rad(d)) end, cos = function(d) return cos(math.rad(d)) end,
     clamp = function(v, a, b) return max(a or 0, min(b or 1, v)) end,
     ramp = function(v, a, b) local t = max(0, min(1, (v - a) / (b - a))) return t * t * (3 - 2 * t) end } -- 0 below a, 1 above b
-function V.live(values)
+local mine = {}
+function V.live(values, own) -- own: the numbers of the piece itself (V.numbers)
+    for name in pairs(mine) do env[name] = nil end
+    mine = own or {}
+    for name, v in pairs(mine) do env[name] = v end
     for name, rest in pairs(V.REST) do env[name] = values and values[name] or rest end
 end
 V.live()
+local TAKEN = {}
+for name in pairs(env) do TAKEN[name] = true end
+-- A part's own numbers, for its sums to use: data-values="size:1 skirt:11". Also their names in order; the engine's can't be taken.
+function V.numbers(text)
+    local out, names = {}, {}
+    for name, v in (text or ""):gmatch("([%a_][%w_]*):(%-?[%d.]+)") do
+        v = tonumber(v)
+        if v and not TAKEN[name] and not out[name] then out[name], names[#names + 1] = v, name end
+    end
+    return out, names
+end
 local sums = {}
 -- A text with sums in braces, worked out. The second result says what is wrong with it.
 local function fill(text)
@@ -1029,17 +1044,19 @@ function V.draw(C, tree, m, o)
 end
 
 -- What of a tree lies where: calls see(path, m, half, node) for every shape that is drawn, half: half its line and its blur.
-function V.walk(tree, see)
+-- live: as it is with the values of the moment, not as its plain attributes have it.
+function V.walk(tree, see, live)
     local function go(node, m, line, wide)
         for _, kid in ipairs(node) do
             local at = kid.at
             local makes = SHAPES[kid.tag]
             if (makes or kid.tag == "g" or kid.tag == "image") and at.display ~= "none" then
-                local now = at.transform and times(m, V.transform(at.transform)) or m
+                local t = live and value(kid, "transform") or at.transform
+                local now = t and times(m, V.transform(t)) or m
                 local l, w = at.stroke or line, num(at["stroke-width"], wide)
                 if kid.tag == "g" then go(kid, now, l, w)
                 else
-                    local d = makes and makes(at) or not makes and SHAPES.rect(at)
+                    local d = live and kid.live and kid.live.d and fill(kid.live.d) or makes and makes(at) or not makes and SHAPES.rect(at)
                     if d then see(V.path(d), now, (l and l ~= "none" and w / 2 or 0) * sqrt(abs(now[1] * now[4] - now[2] * now[3])), kid, d) end
                 end
             end
@@ -1048,7 +1065,7 @@ function V.walk(tree, see)
     go(tree, ONE, nil, 1)
 end
 
--- The box round everything a piece draws: x0, y0, x1, y1.
+-- The box round everything a piece draws: x0, y0, x1, y1. With the values of the moment (V.live), so set those first.
 function V.bounds(tree)
     if tree.box then return unpack(tree.box) end
     local x0, y0, x1, y1 = 1e9, 1e9, -1e9, -1e9
@@ -1058,11 +1075,11 @@ function V.bounds(tree)
                 x0, y0, x1, y1 = min(x0, run[i] - half), min(y0, run[i + 1] - half), max(x1, run[i] + half), max(y1, run[i + 1] + half)
             end
         end
-    end)
+    end, tree.alive)
     if x1 < x0 then x0, y0, x1, y1 = 0, 0, 0, 0 end
-    local more = tree.alive and 3 or 0.5 -- live values may move something
-    tree.box = { x0 - more, y0 - more, x1 + more, y1 + more }
-    return unpack(tree.box)
+    local box = { x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5 }
+    if not tree.alive then tree.box = box end
+    return unpack(box)
 end
 
 -- The canvas as pixels, their colours not multiplied by alpha, as PNG files have them.
